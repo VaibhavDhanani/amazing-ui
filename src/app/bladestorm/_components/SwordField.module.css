@@ -1,0 +1,389 @@
+.root {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #030508;
+  cursor: none;
+  user-select: none;
+  --panel-w: 340px;
+  --gap: 16px;
+}
+
+.stage {
+  position: absolute;
+  inset: 0;
+}
+
+/* Custom glowing cursor; positioned by the engine via transform. */
+.cursor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  z-index: 5;
+  transform: translate3d(50vw, 50vh, 0);
+  transition: opacity 0.15s;
+}
+.cursor::before,
+.cursor::after {
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  transition: width 0.18s ease, height 0.18s ease, border-color 0.18s ease;
+}
+.cursor::before {
+  width: 6px;
+  height: 6px;
+  background: #f4fff9;
+  box-shadow: 0 0 10px 3px rgba(130, 255, 200, 0.75);
+}
+.cursor::after {
+  width: 28px;
+  height: 28px;
+  border: 1px solid rgba(180, 255, 225, 0.35);
+}
+:global(.is-pressed).cursor::after {
+  width: 18px;
+  height: 18px;
+  border-color: rgba(200, 255, 235, 0.8);
+}
+.root:has(.panel:hover) .cursor {
+  opacity: 0;
+}
+
+.header {
+  position: absolute;
+  top: 24px;
+  left: 28px;
+  max-width: min(560px, calc(100vw - var(--panel-w) - 80px));
+  pointer-events: none;
+  z-index: 2;
+}
+.title {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: rgba(232, 255, 244, 0.9);
+}
+.hint {
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: rgba(220, 232, 240, 0.55);
+}
+.fps {
+  margin-top: 6px;
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 11px;
+  color: rgba(220, 232, 240, 0.35);
+}
+
+/* ---------- Right sidebar ---------- */
+
+.panel {
+  position: absolute;
+  top: var(--gap);
+  right: var(--gap);
+  bottom: var(--gap);
+  width: var(--panel-w);
+  z-index: 3;
+  cursor: default;
+  transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.panelHidden {
+  transform: translateX(calc(100% + var(--gap)));
+}
+
+.panelBody {
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px 18px 20px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(14, 17, 22, 0.74);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.15) transparent;
+  transition: opacity 0.25s;
+}
+.panelHidden .panelBody {
+  opacity: 0;
+}
+.panel button {
+  cursor: pointer;
+}
+
+/* Tab that sticks out of the panel's left edge; stays on screen when hidden. */
+.handle {
+  position: absolute;
+  top: 50%;
+  left: -34px;
+  width: 28px;
+  height: 56px;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(14, 17, 22, 0.74);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: rgba(230, 240, 245, 0.75);
+  transition: color 0.15s, background 0.15s;
+}
+.handle:hover {
+  color: #fff;
+  background: rgba(30, 36, 44, 0.85);
+}
+.panelHidden .handle {
+  left: calc(-34px - var(--gap));
+}
+
+.panelHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+.panelTitle {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(232, 255, 244, 0.85);
+}
+
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.headActions {
+  display: flex;
+  gap: 4px;
+}
+.textBtn {
+  padding: 3px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: rgba(225, 232, 236, 0.5);
+  font: inherit;
+  font-size: 11px;
+}
+.textBtn:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.section {
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+.section:first-of-type {
+  border-top: 0;
+}
+.sectionAccent {
+  margin: 4px -8px;
+  padding: 0 8px;
+  border: 1px solid rgba(150, 255, 210, 0.16);
+  border-radius: 12px;
+  background: rgba(150, 255, 210, 0.05);
+}
+.sectionAccent + .section {
+  border-top: 0;
+}
+.sectionHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 11px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.sectionTitle {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: rgba(225, 232, 236, 0.62);
+}
+.sectionHead:hover .sectionTitle {
+  color: #fff;
+}
+.sectionSummary {
+  overflow: hidden;
+  flex: 1;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: rgba(150, 255, 210, 0.75);
+}
+.chevron,
+.chevronOpen {
+  flex: none;
+  margin-left: auto;
+  color: rgba(225, 232, 236, 0.5);
+  transition: transform 0.2s;
+  transform: rotate(-90deg);
+}
+.chevronOpen {
+  transform: rotate(0deg);
+}
+.sectionBody {
+  padding-bottom: 14px;
+}
+.sectionBody > .chips + .sliders {
+  margin-top: 12px;
+}
+.subLabel {
+  display: block;
+  margin: 2px 0 6px;
+  font-size: 11px;
+  color: rgba(225, 232, 236, 0.4);
+}
+.subLabel ~ .subLabel {
+  margin-top: 12px;
+}
+
+.swatch,
+.swatchActive {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  outline: 1px solid rgba(255, 255, 255, 0.15);
+}
+.swatchActive {
+  border-color: #0e1116;
+  outline: 2px solid rgba(255, 255, 255, 0.85);
+}
+
+.chipRow {
+  margin-bottom: 14px;
+}
+.chipLabel {
+  display: block;
+  margin-bottom: 7px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(225, 232, 236, 0.45);
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chip,
+.chipActive {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: transparent;
+  color: rgba(230, 240, 245, 0.65);
+  font: inherit;
+  font-size: 12.5px;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.chip:hover {
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.25);
+}
+.chipActive {
+  background: rgba(150, 255, 210, 0.14);
+  border-color: rgba(150, 255, 210, 0.55);
+  color: #f2fff8;
+}
+
+.sliders {
+  display: grid;
+  gap: 12px;
+}
+.slider {
+  display: grid;
+  grid-template-columns: 70px 1fr 50px;
+  align-items: center;
+  gap: 10px;
+}
+.sliderDisabled {
+  opacity: 0.35;
+}
+.sliderDisabled input[type="range"] {
+  cursor: not-allowed;
+}
+.sliderLabel {
+  font-size: 13px;
+  color: rgba(225, 232, 236, 0.7);
+}
+.sliderValue {
+  text-align: right;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #f2f5f7;
+}
+
+.slider input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 4px;
+  background: linear-gradient(
+    to right,
+    rgba(150, 255, 210, 0.75) 0 var(--pct),
+    rgba(255, 255, 255, 0.1) var(--pct) 100%
+  );
+  outline: none;
+  cursor: pointer;
+}
+.slider input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #e9fff5;
+  box-shadow: 0 0 0 4px rgba(150, 255, 210, 0.15), 0 0 12px rgba(150, 255, 210, 0.5);
+}
+.slider input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border: 0;
+  border-radius: 50%;
+  background: #e9fff5;
+}
+.slider input[type="range"]:focus-visible {
+  outline: 2px solid rgba(150, 255, 210, 0.6);
+  outline-offset: 4px;
+}
+
+@media (max-width: 640px) {
+  .root {
+    --panel-w: calc(100vw - 64px);
+    --gap: 12px;
+  }
+  .header {
+    top: 16px;
+    left: 16px;
+    right: 16px;
+    max-width: none;
+  }
+}
+
+@media (hover: none) {
+  .cursor {
+    display: none;
+  }
+}
