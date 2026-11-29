@@ -88,6 +88,8 @@ Every sidebar section can be collapsed, and collapsed sections show their curren
 
 Hosted on [Vercel](https://vercel.com) and connected to this repository: every push to `main` deploys to production at [amazing-ui.vercel.app](https://amazing-ui.vercel.app), and pull requests get preview deployments. No environment variables are needed.
 
+[Vercel Web Analytics](https://vercel.com/docs/analytics) (cookieless page views) and [Speed Insights](https://vercel.com/docs/speed-insights) (real-user Core Web Vitals) are wired into the root layout and apply to every sub-project. They only report on Vercel deployments, and must be enabled once in the Vercel project's **Analytics** and **Speed Insights** tabs.
+
 ## Getting started
 
 Requires Node.js 20 or later.
