@@ -49,6 +49,16 @@ The anime-inspired set is built from generic and traditional motifs, not copies 
 - **Tuning:** count (up to 4,000), speed, size, trail length, glow, backdrop brightness
 - Adding or removing swords flies them in from, or out to, the screen edges
 
+### Guided tour
+
+On a first visit, a short step-by-step tour highlights each part of the sidebar and explains what it does. It is shown once (remembered in the browser) and can be replayed any time with the **Guide** button at the top of the panel.
+
+### Save & share
+
+- **Link:** the page URL always holds your current settings as a readable hash of only the values you changed, e.g. `/bladestorm#mode=snake&shape=heart&palette=sakura`. **Copy link** shares exactly what you see, and a reload keeps it.
+- **JSON:** **Download JSON** saves a preset file, **Import JSON** loads one, **Copy JSON** puts it on the clipboard, and **Reset** returns to the defaults.
+- Links and files are validated: unknown keys are ignored, numbers are clamped to the slider ranges, and unknown options are dropped.
+
 ### Controls
 
 | Input | Action |
@@ -97,7 +107,7 @@ amazing-ui/
     └── bladestorm/                # → /bladestorm
         ├── page.tsx
         ├── layout.tsx             # project title and description
-        ├── _components/           # SwordField: canvas host + sidebar UI
+        ├── _components/           # SwordField (canvas host + sidebar) and the guided Tour
         └── _lib/
             ├── engine.ts          # simulation, input, render loop, post-processing
             ├── shaders.ts         # projectile + trail shaders (SDF shapes)
@@ -105,7 +115,8 @@ amazing-ui/
             ├── formations.ts      # classic formation layouts
             ├── emblems.ts         # anime-inspired formation layouts
             ├── backgrounds.ts     # procedural backdrop shaders
-            └── palettes.ts        # colour palettes
+            ├── palettes.ts        # colour palettes
+            └── settings-io.ts     # defaults, validation, JSON + share-link encoding
 ```
 
 Folders prefixed with `_` are [private folders](https://nextjs.org/docs/app/getting-started/project-structure#private-folders) and never become routes.

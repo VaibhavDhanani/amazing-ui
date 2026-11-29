@@ -50,6 +50,7 @@
   height: 18px;
   border-color: rgba(200, 255, 235, 0.8);
 }
+.root:has([data-tour-layer]) .cursor,
 .root:has(.panel:hover) .cursor {
   opacity: 0;
 }
@@ -178,6 +179,23 @@
   font: inherit;
   font-size: 11px;
 }
+.guideBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(150, 255, 210, 0.35);
+  background: rgba(150, 255, 210, 0.08);
+  color: rgba(200, 255, 230, 0.9);
+  font: inherit;
+  font-size: 11px;
+}
+.guideBtn:hover {
+  background: rgba(150, 255, 210, 0.18);
+  color: #fff;
+}
 .textBtn:hover {
   color: #fff;
   background: rgba(255, 255, 255, 0.06);
@@ -247,6 +265,45 @@
 .sectionBody > .chips + .sliders {
   margin-top: 12px;
 }
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.action,
+.actionPrimary {
+  padding: 5px 11px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.03);
+  color: rgba(230, 240, 245, 0.8);
+  font: inherit;
+  font-size: 12.5px;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.action:hover {
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.28);
+}
+.actionPrimary {
+  border-color: rgba(150, 255, 210, 0.55);
+  background: rgba(150, 255, 210, 0.14);
+  color: #f2fff8;
+  font-weight: 600;
+}
+.actionPrimary:hover {
+  background: rgba(150, 255, 210, 0.24);
+}
+.shareNote,
+.shareStatus {
+  margin-top: 9px;
+  font-size: 11.5px;
+  color: rgba(225, 232, 236, 0.42);
+}
+.shareStatus {
+  color: rgba(150, 255, 210, 0.9);
+}
+
 .subLabel {
   display: block;
   margin: 2px 0 6px;
