@@ -1,11 +1,13 @@
 # Amazing UI
 
+**Live:** [amazing-ui.vercel.app](https://amazing-ui.vercel.app)
+
 A collection of interactive UI experiments built with **Next.js**, **React** and **three.js**.
 Each experiment is a self-contained sub-project with its own route.
 
 | Project | Route | What it is |
 | --- | --- | --- |
-| [Bladestorm](#bladestorm) | `/bladestorm` | Thousands of glowing swords (and other shapes) that follow your cursor, form shapes, and rain from the sky |
+| [Bladestorm](https://amazing-ui.vercel.app/bladestorm) | `/bladestorm` | Thousands of glowing swords (and other shapes) that follow your cursor, form shapes, and rain from the sky |
 
 Opening `/` redirects to `/bladestorm` for now.
 
@@ -81,6 +83,10 @@ Every sidebar section can be collapsed, and collapsed sections show their curren
 - **Resizing and zoom:** the pixel ratio is re-read and quantised on every resize and capped by a pixel budget. Bloom is sized in CSS pixels so the glow looks the same at any zoom.
 
 ---
+
+## Deployment
+
+Hosted on [Vercel](https://vercel.com) and connected to this repository: every push to `main` deploys to production at [amazing-ui.vercel.app](https://amazing-ui.vercel.app), and pull requests get preview deployments. No environment variables are needed.
 
 ## Getting started
 
