@@ -101,7 +101,6 @@ const project: Project = {
   category: "EntertainmentApplication",
   cover,
   icon,
-  accent: ${q(accent)},
   author: { name: ${q(author)}${github ? `, github: ${q(github)}` : ""} },
   added: ${q(today)},
 };
@@ -153,21 +152,14 @@ export default function ${pascal}() {
 
   "icon.svg": `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <rect width="64" height="64" rx="14" fill="#14141c"/>
-  <text x="32" y="43" text-anchor="middle" font-family="system-ui, sans-serif" font-size="30" font-weight="700" fill="${accent}">${name[0].toUpperCase()}</text>
+  <text x="32" y="43" text-anchor="middle" font-family="system-ui, sans-serif" font-size="30" font-weight="600" fill="${accent}">${name[0].toUpperCase()}</text>
 </svg>
 `,
 
   "_assets/cover.svg": `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900">
-  <defs>
-    <radialGradient id="g" cx="50%" cy="40%" r="70%">
-      <stop offset="0" stop-color="${accent}" stop-opacity=".35"/>
-      <stop offset="1" stop-color="#0b0b10" stop-opacity="1"/>
-    </radialGradient>
-  </defs>
-  <rect width="1600" height="900" fill="#0b0b10"/>
-  <rect width="1600" height="900" fill="url(#g)"/>
-  <text x="800" y="470" text-anchor="middle" font-family="system-ui, sans-serif" font-size="120" font-weight="700" fill="#eeeef3">${name.replace(/[<&>]/g, "")}</text>
-  <text x="800" y="550" text-anchor="middle" font-family="system-ui, sans-serif" font-size="36" fill="#9c9cad">Replace _assets/cover.svg with a screenshot</text>
+  <rect width="1600" height="900" fill="#1c1a18"/>
+  <text x="800" y="460" text-anchor="middle" font-family="system-ui, sans-serif" font-size="96" font-weight="500" fill="#efe9de">${name.replace(/[<&>]/g, "")}</text>
+  <text x="800" y="540" text-anchor="middle" font-family="system-ui, sans-serif" font-size="32" fill="#8a847a">Replace _assets/cover.svg with a screenshot</text>
 </svg>
 `,
 

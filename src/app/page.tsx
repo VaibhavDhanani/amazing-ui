@@ -1,10 +1,14 @@
 import type { Metadata } from "next";
+import { Instrument_Serif } from "next/font/google";
 import Image from "next/image";
 import Link from "next/link";
-import { PROJECTS, REPO_URL, projectDocsUrl } from "./_lib/projects";
+import { PROJECTS, REPO_URL, projectDocsUrl, type Project } from "./_lib/projects";
 import { JsonLd, SITE_DESCRIPTION, SITE_NAME, SITE_TAGLINE, SITE_URL, absoluteUrl, projectJsonLd } from "./_lib/seo";
 import styles from "./_components/Home.module.css";
 import ogImage from "./_assets/og-home.jpg";
+
+// Display face for the hero headline only; the interface stays in Geist.
+const display = Instrument_Serif({ weight: "400", subsets: ["latin"], variable: "--font-display" });
 
 const og = { url: ogImage.src, width: ogImage.width, height: ogImage.height, alt: `${SITE_NAME} home page` };
 
@@ -50,129 +54,182 @@ const jsonLd = {
   ],
 };
 
+const CONTRIBUTING = `${REPO_URL}/blob/main/CONTRIBUTING.md`;
+// Like a museum catalogue: numbered and listed in the order projects joined.
+const byAge = [...PROJECTS].sort((a, b) => a.added.localeCompare(b.added));
+const numberOf = (p: Project) => String(byAge.indexOf(p) + 1).padStart(2, "0");
+const month = (iso: string) =>
+  new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
+
 export default function Home() {
+  const nextNo = String(PROJECTS.length + 1).padStart(2, "0");
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} ${display.variable}`}>
       <JsonLd data={jsonLd} />
-      <div className={styles.glow} aria-hidden />
 
       <header className={styles.header}>
         <Link href="/" className={styles.brand}>
-          <Spark />
-          <span>Amazing UI</span>
+          Amazing UI
         </Link>
-        <nav className={styles.nav}>
-          <a href={`${REPO_URL}/blob/main/CONTRIBUTING.md`} className={styles.navLink}>
+        <nav className={styles.nav} aria-label="Site">
+          <a href={CONTRIBUTING} className={styles.navLink}>
             Contribute
           </a>
-          <a href={REPO_URL} className={styles.github} aria-label="Amazing UI on GitHub">
+          <a href={REPO_URL} className={styles.secondary}>
             <GitHubIcon />
-            <span>GitHub</span>
+            GitHub
           </a>
         </nav>
       </header>
 
-      <main className={styles.main}>
+      <main>
         <section className={styles.hero}>
-          <p className={styles.kicker}>
-            {PROJECTS.length} {PROJECTS.length === 1 ? "project" : "projects"} · open source
-          </p>
-          <h1>
-            Small platforms that make the web <em>feel like something.</em>
-          </h1>
-          <p className={styles.lede}>
-            Amazing UI is a growing collection of interactive experiments. Each one is a complete little app with its own
-            page, code and docs, and anyone can add the next one.
-          </p>
+          <div className={styles.heroText}>
+            <h1>Interactive web experiments you can open and play with</h1>
+            <p className={styles.lede}>
+              Each one is a small, complete app with its own page, code and docs. Anyone can add the next one.
+            </p>
+            <div className={styles.actions}>
+              <a href="#exhibits" className={styles.primary}>
+                See the projects
+              </a>
+              <a href={CONTRIBUTING} className={styles.secondary}>
+                Add your own
+              </a>
+            </div>
+          </div>
+
+          <nav className={styles.index} aria-label="Projects in this collection">
+            <p className={styles.indexLabel}>In this collection</p>
+            <ol>
+              {byAge.map((p) => (
+                <li key={p.slug}>
+                  <Link href={`/${p.slug}`} className={styles.indexRow}>
+                    <span className={styles.no}>No. {numberOf(p)}</span>
+                    <span className={styles.indexName}>{p.name}</span>
+                    <span className={styles.indexLine}>{p.tagline}</span>
+                    <ArrowIcon />
+                  </Link>
+                </li>
+              ))}
+              <li>
+                <a href={CONTRIBUTING} className={`${styles.indexRow} ${styles.indexOpen}`}>
+                  <span className={styles.no}>No. {nextNo}</span>
+                  <span className={styles.indexName}>Yours</span>
+                  <span className={styles.indexLine}>An open slot for the next project</span>
+                  <ArrowIcon />
+                </a>
+              </li>
+            </ol>
+          </nav>
         </section>
 
-        <section className={styles.grid} aria-label="Projects">
-          {PROJECTS.map((p, i) => (
-            <article key={p.slug} className={styles.card} style={{ ["--accent" as string]: p.accent }}>
-              <Link href={`/${p.slug}`} className={styles.coverLink} aria-label={`Open ${p.name}`}>
+        <section id="exhibits" className={styles.exhibits} aria-label="Projects">
+          {byAge.map((p, i) => (
+            <article key={p.slug} className={styles.exhibit}>
+              <Link href={`/${p.slug}`} className={styles.frame} aria-label={`Open ${p.name}`}>
                 <Image
                   src={p.cover}
                   alt={`${p.name}: ${p.tagline}`}
                   placeholder={p.cover.blurDataURL ? "blur" : "empty"}
-                  sizes="(max-width: 760px) 100vw, 50vw"
+                  sizes="(max-width: 900px) 100vw, 66vw"
                   className={styles.cover}
-                  priority={i < 2}
+                  priority={i === 0}
                 />
-                <span className={styles.open}>Open {p.name} →</span>
               </Link>
-              <div className={styles.body}>
-                <div className={styles.titleRow}>
-                  <Image src={p.icon} alt="" width={40} height={40} className={styles.icon} />
-                  <div>
-                    <h2>
-                      <Link href={`/${p.slug}`}>{p.name}</Link>
-                    </h2>
-                    <p className={styles.tagline}>{p.tagline}</p>
-                  </div>
-                </div>
+
+              <div className={styles.placard}>
+                <p className={styles.no}>No. {numberOf(p)}</p>
+                <h2>{p.name}</h2>
+                <p className={styles.tagline}>{p.tagline}</p>
                 <p className={styles.description}>{p.description}</p>
-                <ul className={styles.tags}>
-                  {p.tags.map((t) => (
-                    <li key={t}>{t}</li>
-                  ))}
-                </ul>
-                <div className={styles.footer}>
-                  <span className={styles.author}>
-                    by{" "}
-                    {p.author.github ? <a href={`https://github.com/${p.author.github}`}>{p.author.name}</a> : p.author.name}
-                  </span>
-                  <a href={projectDocsUrl(p.slug)} className={styles.docs}>
-                    Docs
+                <dl className={styles.facts}>
+                  <div>
+                    <dt>Medium</dt>
+                    <dd>{p.tags.join(", ")}</dd>
+                  </div>
+                  <div>
+                    <dt>Added</dt>
+                    <dd>{month(p.added)}</dd>
+                  </div>
+                  <div>
+                    <dt>Made by</dt>
+                    <dd>
+                      {p.author.github ? <a href={`https://github.com/${p.author.github}`}>{p.author.name}</a> : p.author.name}
+                    </dd>
+                  </div>
+                </dl>
+                <div className={styles.placardActions}>
+                  <Link href={`/${p.slug}`} className={styles.secondary}>
+                    Open {p.name}
+                  </Link>
+                  <a href={projectDocsUrl(p.slug)} className={styles.textLink}>
+                    Read the docs
                   </a>
                 </div>
               </div>
             </article>
           ))}
+        </section>
 
-          <article className={`${styles.card} ${styles.next}`}>
-            <div className={styles.nextBody}>
-              <div className={styles.plus} aria-hidden>
-                +
-              </div>
-              <h2>Build the next one</h2>
-              <p>
-                Got an idea for an interface that feels alive? Every project lives in its own folder. Scaffold one with a
-                single command and open a pull request.
-              </p>
-              <code className={styles.code}>npm run new-project my-idea</code>
-              <a href={`${REPO_URL}/blob/main/CONTRIBUTING.md`} className={styles.cta}>
-                Read the contribution guide →
-              </a>
-            </div>
-          </article>
+        <section className={styles.next} aria-labelledby="next-title">
+          <div>
+            <p className={styles.no}>No. {nextNo}</p>
+            <h2 id="next-title">Add the next project</h2>
+            <p className={styles.description}>
+              Every project lives in its own folder with its own page, icon and README. Scaffold one with a single command,
+              build it, and open a pull request.
+            </p>
+            <a href={CONTRIBUTING} className={styles.textLink}>
+              Read the contribution guide
+            </a>
+          </div>
+          <ol className={styles.steps}>
+            <li>
+              <span className={styles.no}>1</span>
+              <span>
+                Scaffold it
+                <code>npm run new-project my-idea</code>
+              </span>
+            </li>
+            <li>
+              <span className={styles.no}>2</span>
+              <span>
+                Build it at <code>localhost:3000/my-idea</code>
+              </span>
+            </li>
+            <li>
+              <span className={styles.no}>3</span>
+              <span>Fill in its card and README, then open a pull request</span>
+            </li>
+          </ol>
         </section>
       </main>
 
-      <footer className={styles.pageFooter}>
-        Built with Next.js · <a href={REPO_URL}>Source on GitHub</a>
+      <footer className={styles.footer}>
+        <span>Amazing UI</span>
+        <span>MIT licensed</span>
+        <a href={REPO_URL}>Source on GitHub</a>
       </footer>
     </div>
   );
 }
 
-function Spark() {
+function ArrowIcon() {
   return (
-    <svg viewBox="0 0 64 64" width="26" height="26" aria-hidden>
-      <defs>
-        <linearGradient id="home-spark" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#ffd38a" />
-          <stop offset=".55" stopColor="#c58bff" />
-          <stop offset="1" stopColor="#6fe3d0" />
-        </linearGradient>
-      </defs>
-      <path
-        d="M28 9c1.6 12.6 4.4 15.4 17 17-12.6 1.6-15.4 4.4-17 17-1.6-12.6-4.4-15.4-17-17 12.6-1.6 15.4-4.4 17-17Z"
-        fill="url(#home-spark)"
-      />
-      <path
-        d="M46 38c.8 6.3 2.2 7.7 8.5 8.5-6.3.8-7.7 2.2-8.5 8.5-.8-6.3-2.2-7.7-8.5-8.5 6.3-.8 7.7-2.2 8.5-8.5Z"
-        fill="#6fe3d0"
-      />
+    <svg
+      viewBox="0 0 16 16"
+      width="16"
+      height="16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+      className="arrow"
+    >
+      <path d="M3.5 8h9M8.5 4l4 4-4 4" />
     </svg>
   );
 }

@@ -13,7 +13,6 @@ const project: Project = {
   category: "EducationalApplication",
   cover,
   icon,
-  accent: "#e3ad62",
   author: { name: "Vaibhav Dhanani", github: "VaibhavDhanani" },
   added: "2026-11-30",
 };

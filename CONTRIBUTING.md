@@ -84,9 +84,8 @@ Open [http://localhost:3000/my-idea](http://localhost:3000/my-idea) and start in
 | `category` | A [schema.org applicationCategory](https://schema.org/applicationCategory) such as `EntertainmentApplication`, `EducationalApplication`, `DesignApplication`, `GameApplication` |
 | `cover` | Import of an image in `_assets/`: a screenshot, roughly 16:9, at least 1200 px wide, under ~300 KB (JPEG or WebP) |
 | `icon` | Import of `./icon.svg` |
-| `accent` | A colour that matches your project (card glow and tags) |
 | `author` | Your name and GitHub handle |
-| `added` | Date the project was added (`YYYY-MM-DD`). Newest projects are listed first. |
+| `added` | Date the project was added (`YYYY-MM-DD`). Projects are numbered in this order on the home page (No. 01, No. 02, …). |
 
 ### 5. Icon and cover
 

@@ -25,10 +25,8 @@ export interface Project {
   cover: StaticImageData;
   /** The project's tab icon (`src/app/<slug>/icon.svg`). */
   icon: StaticImageData;
-  /** Accent colour used for the card glow, e.g. "#e3ad62". */
-  accent: string;
   author: { name: string; github?: string };
-  /** Date the project was added, YYYY-MM-DD. Newest projects are listed first. */
+  /** Date the project was added, YYYY-MM-DD. Sets its catalogue number on the home page. */
   added: string;
 }
 
@@ -36,7 +34,7 @@ export const PROJECTS: Project[] = [
   bladestorm,
   readbook,
   // @new-project:entries
-].sort((a, b) => b.added.localeCompare(a.added));
+].sort((a, b) => a.added.localeCompare(b.added));
 
 export const REPO_URL = "https://github.com/VaibhavDhanani/amazing-ui";
 export const projectDocsUrl = (slug: string) => `${REPO_URL}/tree/main/src/app/${slug}#readme`;
