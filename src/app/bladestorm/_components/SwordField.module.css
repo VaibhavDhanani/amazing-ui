@@ -64,11 +64,9 @@
   z-index: 2;
 }
 .title {
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: rgba(232, 255, 244, 0.9);
+  font-size: 16px;
+  font-weight: 500;
+  color: rgba(232, 255, 244, 0.92);
 }
 .hint {
   margin-top: 6px;
@@ -154,11 +152,9 @@
   margin-bottom: 4px;
 }
 .panelTitle {
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: rgba(232, 255, 244, 0.85);
+  font-size: 14px;
+  font-weight: 500;
+  color: rgba(232, 255, 244, 0.9);
 }
 
 .swatches {
@@ -230,11 +226,9 @@
   text-align: left;
 }
 .sectionTitle {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  color: rgba(225, 232, 236, 0.62);
+  font-size: 13px;
+  font-weight: 500;
+  color: rgba(225, 232, 236, 0.72);
 }
 .sectionHead:hover .sectionTitle {
   color: #fff;
@@ -289,7 +283,7 @@
   border-color: rgba(150, 255, 210, 0.55);
   background: rgba(150, 255, 210, 0.14);
   color: #f2fff8;
-  font-weight: 600;
+  font-weight: 500;
 }
 .actionPrimary:hover {
   background: rgba(150, 255, 210, 0.24);
@@ -328,15 +322,13 @@
 }
 
 .chipRow {
-  margin-bottom: 14px;
+  margin-bottom: 12px;
 }
 .chipLabel {
   display: block;
-  margin-bottom: 7px;
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: rgba(225, 232, 236, 0.45);
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: rgba(225, 232, 236, 0.5);
 }
 .chips {
   display: flex;
@@ -387,7 +379,7 @@
 .sliderValue {
   text-align: right;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   color: #f2f5f7;
 }
@@ -412,7 +404,7 @@
   height: 15px;
   border-radius: 50%;
   background: #e9fff5;
-  box-shadow: 0 0 0 4px rgba(150, 255, 210, 0.15), 0 0 12px rgba(150, 255, 210, 0.5);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), 0 1px 3px rgba(0, 0, 0, 0.4);
 }
 .slider input[type="range"]::-moz-range-thumb {
   width: 15px;

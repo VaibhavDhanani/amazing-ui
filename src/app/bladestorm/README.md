@@ -63,11 +63,15 @@ Every sidebar section can be collapsed, and collapsed sections show their curren
 
 ## How it works
 
-- **Rendering:** each frame is two instanced draw calls, one for all projectiles and one for all trail segments. Shapes are drawn as signed-distance fields in the fragment shader, so there are no textures or sprites.
-- **Simulation:** a struct-of-arrays particle simulation in plain TypeScript, driven by `requestAnimationFrame`. Staggered group movement uses a time-delayed history of cursor positions. The snake follows a history of cursor positions sampled by distance, so it stays laid out when the cursor stops.
-- **Post-processing:** an HDR soft clamp, then bloom, then ACES tone mapping. The bloom input runs through a 13-tap Karis-weighted downsample so fast, thin swords don't flicker.
+- **Rendering:** each frame is two instanced draw calls, one for all projectiles and one for all trail segments. Shapes are drawn as signed-distance fields in the fragment shader, so there are no textures or sprites. Each quad gets a 1.5-device-pixel margin, and pixel size is computed per shape rather than with `fwidth()`, so small, thin or spinning shapes never shimmer or pop between pixels.
+- **Trails on the GPU:** trail history lives in a float texture, one texel per sword per frame of history. The trail shader rebuilds every segment from it using `gl_InstanceID`, so the CPU writes only the newest slot each frame: 64 KB instead of rebuilding and uploading 1.2 MB of segments at 4,000 swords.
+- **Wing beats:** birds and butterflies flap by moving their wings inside the SDF (the span foreshortens and the tips sweep). The body keeps constant brightness, so a flock doesn't blink.
+- **Simulation:** a struct-of-arrays particle simulation in plain TypeScript. Staggered group movement uses a time-delayed history of cursor positions. The snake follows a history of cursor positions sampled by distance, so it stays laid out when the cursor stops. The DOM cursor is moved in the same frame as the swords that chase it.
+- **Post-processing** ([`post.ts`](_lib/post.ts)): the scene renders once in HDR, then a dual-filter bloom (13-tap Karis-weighted downsample, tent upsample) runs at CSS resolution, and a single composite pass applies a soft highlight clamp, the bloom, ACES tone mapping and a light dither against banding. That touches every device pixel twice per frame instead of five times with the previous EffectComposer chain.
 - **Backgrounds:** procedural shaders rendered at CSS resolution and upscaled, which keeps 120 fps on retina displays.
+- **Smooth on slower machines:** the loop runs on `setAnimationLoop` and stops completely while the tab is hidden. A frame-time governor watches for missed frames and steps the pixel ratio down a notch when the GPU can't keep up, then checks that it helped: if the CPU is the bottleneck, it restores full sharpness and stops stepping. It steps back up after a long stretch of headroom.
 - **Resizing and zoom:** the pixel ratio is re-read and quantised on every resize and capped by a pixel budget. Bloom is sized in CSS pixels so the glow looks the same at any zoom.
+- **Reduced motion:** with `prefers-reduced-motion` set, wing beats, spins and the animated backdrop slow down to about a third of their speed. Movement you drive with the cursor is unchanged.
 
 ## Files
 
@@ -82,7 +86,8 @@ bladestorm/
 │   ├── SwordField.tsx     # canvas host, sidebar, keyboard shortcuts, save & share
 │   └── Tour.tsx           # first-visit guided tour
 └── _lib/
-    ├── engine.ts          # simulation, input, render loop, post-processing
+    ├── engine.ts          # simulation, input, render loop, frame-time governor
+    ├── post.ts            # bloom + composite (soft clamp, ACES, dither)
     ├── shaders.ts         # projectile + trail shaders (SDF shapes)
     ├── shapes.ts          # shape table; GLSL lookups are generated from it
     ├── formations.ts      # classic formation layouts

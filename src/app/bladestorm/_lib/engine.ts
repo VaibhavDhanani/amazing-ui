@@ -1,10 +1,6 @@
 import * as THREE from "three";
-import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
-import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
-import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
-import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
-import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
-import { swordFrag, swordVert, trailFrag, trailVert } from "./shaders";
+import { GlowPipeline } from "./post";
+import { TRAIL_TEX_W, swordFrag, swordVert, trailFrag, trailVert } from "./shaders";
 import { PALETTES, type PaletteKey } from "./palettes";
 import { SHAPES, SHAPE_INDEX, type ShapeKey } from "./shapes";
 import { buildFormation, formationBreath, type FormationKind, type FormationSlots } from "./formations";
@@ -59,6 +55,11 @@ const MAX_BURST_SPREAD = 3.5; // s, total time a staggered volley may take
 const PATH = 32768; // snake path samples
 const PATH_STEP = 5; // px between path samples
 const PIXEL_BUDGET = 5_000_000; // device pixels; caps DPR on big/maximised windows
+const ROWS = Math.ceil(MAX_SWORDS / TRAIL_TEX_W); // texture rows per sword-array (history slot / statics)
+// Pixel-ratio ceilings the frame-time governor can step through on slower GPUs.
+const DPR_LEVELS = [2, 1.75, 1.5, 1.25, 1, 0.75];
+// Common display refresh intervals (ms), slowest first.
+const REFRESH_MS = [60, 75, 90, 100, 120, 144, 165, 240].map((hz) => 1000 / hz);
 
 const wrapAngle = (a: number) => {
   a = (a + Math.PI) % TAU;
@@ -74,8 +75,7 @@ export class SwordEngine {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private camera: THREE.OrthographicCamera;
-  private composer: EffectComposer;
-  private bloom: UnrealBloomPass;
+  private glow = new GlowPipeline();
   private ro: ResizeObserver;
 
   private swordGeo = new THREE.InstancedBufferGeometry();
@@ -86,13 +86,13 @@ export class SwordEngine {
   private bgScene = new THREE.Scene();
   private bgTarget = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
   private bgCompositeMat: THREE.ShaderMaterial;
-  private bloomPrefilterTexel = new THREE.Vector2(1, 1);
   private aState: THREE.InstancedBufferAttribute;
   private aColor: THREE.InstancedBufferAttribute;
   private aMeta: THREE.InstancedBufferAttribute;
-  private aSeg: THREE.InstancedBufferAttribute;
-  private aTMeta: THREE.InstancedBufferAttribute;
-  private aTColor: THREE.InstancedBufferAttribute;
+  // Trail history: one RGBA texel (x, y, age, 0) per sword per slot, MAX_TRAIL slots.
+  private histTex = new THREE.DataTexture(new Float32Array(TRAIL_TEX_W * ROWS * MAX_TRAIL * 4), TRAIL_TEX_W, ROWS * MAX_TRAIL, THREE.RGBAFormat, THREE.FloatType);
+  // Per-sword trail statics: rows [0, ROWS) colour + depth, rows [ROWS, 2*ROWS) half-width.
+  private statTex = new THREE.DataTexture(new Float32Array(TRAIL_TEX_W * ROWS * 2 * 4), TRAIL_TEX_W, ROWS * 2, THREE.RGBAFormat, THREE.FloatType);
 
   // Per-sword simulation state (struct-of-arrays).
   private px = new Float32Array(MAX_SWORDS);
@@ -122,7 +122,8 @@ export class SwordEngine {
   private colorIdx = new Uint8Array(MAX_SWORDS);
   private mixedShape = new Uint8Array(MAX_SWORDS);
   private shapeId = new Uint8Array(MAX_SWORDS);
-  private hist = new Float32Array(MAX_SWORDS * MAX_TRAIL * 2);
+  private trailAge = new Uint8Array(MAX_SWORDS); // frames of valid history, capped
+  private fresh = new Uint8Array(MAX_SWORDS); // 1: history restarts this frame
   private head = 0;
   private simCount = 0; // highest alive index + 1 (active + leaving)
 
@@ -147,10 +148,16 @@ export class SwordEngine {
   private sty = new Float32Array(MAX_SWORDS);
 
   private slots: FormationSlots | null = null;
-  private slotsKey = "";
+  private slotsKind = "";
+  private slotsN = -1;
+  private slotsL = -1;
+  private slotsR = -1;
 
   private W = 1;
   private H = 1;
+  private rectLeft = 0;
+  private rectTop = 0;
+  private cursorDirty = false;
   private mx = 0;
   private my = 0;
   private clientX: number | null = null;
@@ -163,14 +170,37 @@ export class SwordEngine {
   private pressing = false;
 
   private settings: SwordSettings;
-  private trailStaticKey = "";
   private time = 0;
   private orbT = 0; // speed-scaled clock for orbits/rotation
-  private last = 0;
-  private raf = 0;
+  private motionT = 0; // shape animation clock (wing beats, spins)
+  private bgT = 0; // backdrop animation clock
+  private last = -1;
+  private running = false;
   private fpsFrames = 0;
   private fpsTime = 0;
   private disposed = false;
+
+  // prefers-reduced-motion: shape animations and the backdrop slow right down.
+  private motionQuery: MediaQueryList | null = null;
+  private motionScale = 1;
+
+  // Frame-time governor: steps the pixel ratio down when the GPU can't keep up.
+  private dprLevel = 0; // index into DPR_LEVELS (after the pixel budget cap)
+  private intervals = new Float32Array(120);
+  private intervalIdx = 0;
+  private intervalCount = 0;
+  private vsync = 1000 / 60;
+  private emaInterval = 0;
+  private emaSamples = 0;
+  private slowFor = 0;
+  private fastFor = 0;
+  private settleUntil = 0;
+  private lastDrop = -1e9;
+  private lastRaise = -1e9;
+  private raiseLocked = false;
+  private dropLocked = false;
+  private preDropInterval = 0; // averaged interval just before the last step down
+  private judgeDropAt = 0; // when to check whether that step down helped
 
   constructor(
     container: HTMLElement,
@@ -182,7 +212,13 @@ export class SwordEngine {
     this.cursorEl = opts.cursorEl ?? null;
     this.onFps = opts.onFps;
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: false, // shapes are anti-aliased analytically in their shaders
+      alpha: false,
+      depth: false,
+      stencil: false,
+      powerPreference: "high-performance",
+    });
     this.renderer.setClearColor(0x030508, 1);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
@@ -233,22 +269,31 @@ export class SwordEngine {
     this.scene.add(bgComposite);
 
     // --- Trails (drawn first) ---
+    // No per-instance attributes: the shader reads everything from histTex/statTex.
     this.trailGeo.index = quad.index;
     this.trailGeo.setAttribute("position", quad.getAttribute("position"));
-    const segCap = MAX_SWORDS * (MAX_TRAIL - 1);
-    this.aSeg = new THREE.InstancedBufferAttribute(new Float32Array(segCap * 4), 4);
-    this.aSeg.setUsage(THREE.DynamicDrawUsage);
-    this.aTMeta = new THREE.InstancedBufferAttribute(new Float32Array(segCap * 4), 4);
-    this.aTColor = new THREE.InstancedBufferAttribute(new Float32Array(segCap * 3), 3);
-    this.trailGeo.setAttribute("iSeg", this.aSeg);
-    this.trailGeo.setAttribute("iTMeta", this.aTMeta);
-    this.trailGeo.setAttribute("iColor", this.aTColor);
     this.trailGeo.instanceCount = 0;
+    for (const tex of [this.histTex, this.statTex]) {
+      tex.minFilter = THREE.NearestFilter;
+      tex.magFilter = THREE.NearestFilter;
+      tex.generateMipmaps = false;
+      tex.needsUpdate = true;
+    }
 
     this.trailMat = new THREE.ShaderMaterial({
       vertexShader: trailVert,
       fragmentShader: trailFrag,
-      uniforms: { uLen: { value: BASE_LEN }, uGain: { value: 0.5 }, uPx: { value: 0.5 } },
+      uniforms: {
+        tHist: { value: this.histTex },
+        tStat: { value: this.statTex },
+        uSegs: { value: 1 },
+        uHead: { value: 0 },
+        uSlots: { value: MAX_TRAIL },
+        uRows: { value: ROWS },
+        uLen: { value: BASE_LEN },
+        uGain: { value: 0.5 },
+        uPx: { value: 0.5 },
+      },
       blending: THREE.AdditiveBlending,
       transparent: true,
       depthWrite: false,
@@ -274,7 +319,7 @@ export class SwordEngine {
     this.swordMat = new THREE.ShaderMaterial({
       vertexShader: swordVert,
       fragmentShader: swordFrag,
-      uniforms: { uLen: { value: BASE_LEN }, uGain: { value: 1 }, uTime: { value: 0 } },
+      uniforms: { uLen: { value: BASE_LEN }, uGain: { value: 1 }, uTime: { value: 0 }, uPx: { value: 0.5 } },
       blending: THREE.AdditiveBlending,
       transparent: true,
       depthWrite: false,
@@ -286,27 +331,13 @@ export class SwordEngine {
     this.scene.add(swordMesh);
 
     // --- Post ---
-    this.composer = new EffectComposer(this.renderer);
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
-    // Soft-clamp HDR before bloom so dense overlaps can't smear a haze across the screen.
-    this.composer.addPass(
-      new ShaderPass({
-        uniforms: { tDiffuse: { value: null } },
-        vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-        fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vUv;
-          void main(){
-            vec3 c = texture2D(tDiffuse, vUv).rgb;
-            float m = max(max(c.r, c.g), c.b);
-            float cap = 1.25;
-            c *= m > 0.0 ? cap * (1.0 - exp(-m / cap)) / m : 0.0;
-            gl_FragColor = vec4(c, 1.0);
-          }`,
-      }),
-    );
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), settings.glow, 0.25, 0.08);
-    this.patchBloomPrefilter();
-    this.composer.addPass(this.bloom);
-    this.composer.addPass(new OutputPass());
+    this.glow.strength = settings.glow;
+
+    if (typeof window.matchMedia === "function") {
+      this.motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+      this.motionQuery.addEventListener("change", this.handleMotionPref);
+      this.handleMotionPref();
+    }
 
     this.initStatics();
     this.resize();
@@ -325,44 +356,20 @@ export class SwordEngine {
     this.simCount = this.settings.count;
     this.pushCursor(0);
     this.pushPath(this.mx, this.my, 0);
-    this.last = performance.now();
-    this.raf = requestAnimationFrame(this.frame);
+    this.start();
   }
 
-  /**
-   * UnrealBloomPass samples its input with a single tap per bloom texel. Thin, fast-moving
-   * swords then alias in and out of that sample grid and the whole glow flickers. Replace
-   * its high-pass with a 13-tap downsample + Karis (luma-weighted) average, the standard
-   * fix for bloom "fireflies".
-   */
-  private patchBloomPrefilter() {
-    const m = this.bloom.materialHighPassFilter;
-    m.uniforms.uTexel = { value: this.bloomPrefilterTexel };
-    m.fragmentShader = /* glsl */ `
-      uniform sampler2D tDiffuse;
-      uniform vec2 uTexel;
-      uniform float luminosityThreshold;
-      uniform float smoothWidth;
-      varying vec2 vUv;
-      vec3 S(vec2 o) { return texture2D(tDiffuse, vUv + o * uTexel).rgb; }
-      float K(vec3 c) { return 1.0 / (1.0 + max(max(c.r, c.g), c.b)); }
-      void main() {
-        vec3 a = S(vec2(-2.0, 2.0)), b = S(vec2(0.0, 2.0)), c = S(vec2(2.0, 2.0));
-        vec3 d = S(vec2(-2.0, 0.0)), e = S(vec2(0.0, 0.0)), f = S(vec2(2.0, 0.0));
-        vec3 g = S(vec2(-2.0, -2.0)), h = S(vec2(0.0, -2.0)), i = S(vec2(2.0, -2.0));
-        vec3 j = S(vec2(-1.0, 1.0)), k = S(vec2(1.0, 1.0)), l = S(vec2(-1.0, -1.0)), m = S(vec2(1.0, -1.0));
-        vec3 g0 = (j + k + l + m) * 0.25;
-        vec3 g1 = (a + b + d + e) * 0.25;
-        vec3 g2 = (b + c + e + f) * 0.25;
-        vec3 g3 = (d + e + g + h) * 0.25;
-        vec3 g4 = (e + f + h + i) * 0.25;
-        float w0 = K(g0) * 0.5, w1 = K(g1) * 0.125, w2 = K(g2) * 0.125, w3 = K(g3) * 0.125, w4 = K(g4) * 0.125;
-        vec3 col = (g0 * w0 + g1 * w1 + g2 * w2 + g3 * w3 + g4 * w4) / (w0 + w1 + w2 + w3 + w4);
-        float v = luminance(col);
-        float alpha = smoothstep(luminosityThreshold, luminosityThreshold + smoothWidth, v);
-        gl_FragColor = vec4(col * alpha, 1.0);
-      }`;
-    m.needsUpdate = true;
+  /** Drive the loop with setAnimationLoop so it can be fully stopped while the tab is hidden. */
+  private start() {
+    if (this.running || this.disposed) return;
+    this.running = true;
+    this.last = -1; // the first frame after (re)starting simulates no gap
+    this.renderer.setAnimationLoop(this.frame);
+  }
+
+  private stop() {
+    this.running = false;
+    this.renderer.setAnimationLoop(null);
   }
 
   // ---------------------------------------------------------------- public
@@ -390,7 +397,7 @@ export class SwordEngine {
     }
     if (s.palette !== prev.palette) this.applyPalette();
     if (s.shape !== prev.shape) this.applyShape();
-    this.bloom.strength = s.glow;
+    this.glow.strength = s.glow;
     if (s.mode !== prev.mode) this.enterMode(s.mode);
     else if (s.mode === "snake" && (s.spacing !== prev.spacing || s.thickness !== prev.thickness || s.count !== prev.count)) {
       this.ensureSnakeLength();
@@ -398,9 +405,10 @@ export class SwordEngine {
   }
 
   dispose() {
+    this.stop();
     this.disposed = true;
-    cancelAnimationFrame(this.raf);
     this.ro.disconnect();
+    this.motionQuery?.removeEventListener("change", this.handleMotionPref);
     window.removeEventListener("resize", this.handleWindowResize);
     window.removeEventListener("pointermove", this.handleMove);
     window.removeEventListener("pointerup", this.handleUp);
@@ -415,21 +423,26 @@ export class SwordEngine {
     this.bgMat.dispose();
     this.bgCompositeMat.dispose();
     this.bgTarget.dispose();
-    this.composer.dispose();
+    this.histTex.dispose();
+    this.statTex.dispose();
+    this.glow.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
 
   // ---------------------------------------------------------------- input
 
+  /**
+   * Pointer events only record the position (no layout reads, no style writes). The DOM
+   * cursor is moved once per frame in frame(), in step with the swords that follow it.
+   */
   private updateMouseFromClient() {
     if (this.clientX === null || this.clientY === null) return;
-    const r = this.container.getBoundingClientRect();
-    const lx = this.clientX - r.left;
-    const ly = this.clientY - r.top;
+    const lx = this.clientX - this.rectLeft;
+    const ly = this.clientY - this.rectTop;
     this.mx = lx - this.W / 2;
     this.my = this.H / 2 - ly;
-    if (this.cursorEl) this.cursorEl.style.transform = `translate3d(${lx}px, ${ly}px, 0)`;
+    this.cursorDirty = true;
   }
 
   private handleMove = (e: PointerEvent) => {
@@ -464,13 +477,18 @@ export class SwordEngine {
   private handleWindowResize = () => this.resize();
 
   private handleVisibility = () => {
-    // Coming back from a hidden/minimised tab: don't simulate the gap.
-    if (!document.hidden) {
-      this.last = performance.now();
-      this.resize();
-    } else {
+    if (document.hidden) {
+      // Nothing to show: stop the loop entirely instead of rendering in the background.
       this.handleUp();
+      this.stop();
+    } else {
+      this.resize();
+      this.start(); // resets the clock, so the gap isn't simulated
     }
+  };
+
+  private handleMotionPref = () => {
+    this.motionScale = this.motionQuery?.matches ? 0.3 : 1;
   };
 
   // ---------------------------------------------------------------- setup
@@ -500,6 +518,22 @@ export class SwordEngine {
     this.applyShape();
   }
 
+  /** Per-sword trail colour, depth and width, read by the trail shader. */
+  private writeTrailStatics() {
+    const col = this.aColor.array as Float32Array;
+    const st = this.statTex.image.data as Float32Array;
+    const off = TRAIL_TEX_W * ROWS * 4;
+    for (let i = 0; i < MAX_SWORDS; i++) {
+      const sh = SHAPES[this.shapeId[i]];
+      st[i * 4] = col[i * 3];
+      st[i * 4 + 1] = col[i * 3 + 1];
+      st[i * 4 + 2] = col[i * 3 + 2];
+      st[i * 4 + 3] = this.depth[i];
+      st[off + i * 4] = this.lenScale[i] * sh.scale * sh.trail;
+    }
+    this.statTex.needsUpdate = true;
+  }
+
   private applyPalette() {
     const cols = PALETTES[this.settings.palette].colors.map((c) => new THREE.Color(c));
     for (let i = 0; i < MAX_SWORDS; i++) {
@@ -507,7 +541,7 @@ export class SwordEngine {
       this.aColor.setXYZ(i, c.r, c.g, c.b);
     }
     this.aColor.needsUpdate = true;
-    this.trailStaticKey = "";
+    this.writeTrailStatics();
     const u = this.bgMat.uniforms;
     (u.uC1.value as THREE.Color).copy(cols[0]);
     (u.uC2.value as THREE.Color).copy(cols[1 % cols.length]);
@@ -523,7 +557,7 @@ export class SwordEngine {
       this.aMeta.setZ(i, id);
     }
     this.aMeta.needsUpdate = true;
-    this.trailStaticKey = "";
+    this.writeTrailStatics();
   }
 
   /** Bring sword i to life: scattered on screen (initial load) or just outside an edge. */
@@ -575,39 +609,10 @@ export class SwordEngine {
     return BASE_LEN * this.settings.size * this.lenScale[i] * sh.scale * sh.back;
   }
 
+  /** Start the trail over (spawn / teleport): older history points stop being drawn. */
   private resetHistory(i: number) {
-    const L = this.backOffset(i);
-    const x = this.px[i] - Math.cos(this.ang[i]) * L;
-    const y = this.py[i] - Math.sin(this.ang[i]) * L;
-    const base = i * MAX_TRAIL * 2;
-    for (let k = 0; k < MAX_TRAIL; k++) {
-      this.hist[base + k * 2] = x;
-      this.hist[base + k * 2 + 1] = y;
-    }
-  }
-
-  /** Trail per-segment statics for every slot, so count changes need no rebuild. */
-  private rebuildTrailStatics(T: number) {
-    const segs = T - 1;
-    const col = this.aColor.array as Float32Array;
-    const tm = this.aTMeta.array as Float32Array;
-    const tc = this.aTColor.array as Float32Array;
-    for (let i = 0; i < MAX_SWORDS; i++) {
-      const sh = SHAPES[this.shapeId[i]];
-      const w = this.lenScale[i] * sh.scale * sh.trail;
-      for (let k = 0; k < segs; k++) {
-        const s = i * segs + k;
-        tm[s * 4] = k / segs;
-        tm[s * 4 + 1] = (k + 1) / segs;
-        tm[s * 4 + 2] = w;
-        tm[s * 4 + 3] = this.depth[i];
-        tc[s * 3] = col[i * 3];
-        tc[s * 3 + 1] = col[i * 3 + 1];
-        tc[s * 3 + 2] = col[i * 3 + 2];
-      }
-    }
-    this.aTMeta.needsUpdate = true;
-    this.aTColor.needsUpdate = true;
+    this.fresh[i] = 1;
+    this.trailAge[i] = 0;
   }
 
   private resize() {
@@ -617,7 +622,10 @@ export class SwordEngine {
     // Re-read DPR every time (browser zoom / moving between displays changes it) and
     // cap total pixels so a maximised window on a big screen stays smooth.
     // Quantised to 0.25 steps so zooming doesn't reallocate every buffer on every step.
-    const raw = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(PIXEL_BUDGET / (w * h)));
+    const r = this.container.getBoundingClientRect();
+    this.rectLeft = r.left;
+    this.rectTop = r.top;
+    const raw = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(PIXEL_BUDGET / (w * h)), DPR_LEVELS[this.dprLevel]);
     const dpr = Math.max(0.75, Math.floor(raw * 4) / 4);
     const changed = w !== this.W || h !== this.H || Math.abs(dpr - this.renderer.getPixelRatio()) > 0.01;
     if (!changed) return;
@@ -625,16 +633,18 @@ export class SwordEngine {
     this.H = h;
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
-    this.composer.setPixelRatio(dpr);
-    this.composer.setSize(w, h);
     // Run bloom at (at most) CSS resolution: its blur radius is measured in texels, so
     // tying it to device pixels made the glow grow/pulse whenever zoom changed the DPR.
     const bs = Math.min(1, dpr);
-    this.bloom.setSize(Math.max(1, Math.round(w * bs)), Math.max(1, Math.round(h * bs)));
-    this.bloomPrefilterTexel.set(1 / (w * dpr), 1 / (h * dpr));
-    this.bgTarget.setSize(Math.max(1, Math.round(w * bs)), Math.max(1, Math.round(h * bs)));
+    const bw = Math.max(1, Math.round(w * bs));
+    const bh = Math.max(1, Math.round(h * bs));
+    this.glow.setSize(Math.max(1, Math.round(w * dpr)), Math.max(1, Math.round(h * dpr)), bw, bh);
+    this.bgTarget.setSize(bw, bh);
     (this.bgMat.uniforms.uHalf.value as THREE.Vector2).set(w / 2, h / 2);
     this.trailMat.uniforms.uPx.value = 1 / dpr;
+    this.swordMat.uniforms.uPx.value = 1 / dpr;
+    // Reallocating buffers costs a frame or two; don't let the governor read that as slowness.
+    this.settleUntil = performance.now() + 1000;
     this.camera.left = -w / 2;
     this.camera.right = w / 2;
     this.camera.top = h / 2;
@@ -948,11 +958,13 @@ export class SwordEngine {
 
   private frame = (now: number) => {
     if (this.disposed) return;
-    this.raf = requestAnimationFrame(this.frame);
-    const dt = Math.min(1 / 30, Math.max(1 / 240, (now - this.last) / 1000));
+    const interval = this.last < 0 ? 0 : now - this.last;
+    const dt = Math.min(1 / 30, Math.max(1 / 240, interval / 1000 || 1 / 120));
     this.last = now;
     this.time += dt;
     this.orbT += dt * this.settings.speed;
+    this.motionT += dt * this.motionScale;
+    this.bgT += dt * (this.motionScale < 1 ? 0.35 : 1);
 
     this.fpsFrames++;
     this.fpsTime += dt;
@@ -961,26 +973,108 @@ export class SwordEngine {
       this.fpsFrames = 0;
       this.fpsTime = 0;
     }
+    if (interval > 0) this.govern(now, interval);
+
+    // The DOM cursor moves in the same frame as the swords chasing it.
+    if (this.cursorDirty && this.cursorEl && this.clientX !== null && this.clientY !== null) {
+      this.cursorEl.style.transform = `translate3d(${this.clientX - this.rectLeft}px, ${this.clientY - this.rectTop}px, 0)`;
+      this.cursorDirty = false;
+    }
 
     this.step(dt);
     this.writeBuffers();
     this.renderFrame();
   };
 
+  /**
+   * Frame-time governor. If frames keep missing the display's refresh (the GPU can't
+   * fill this many pixels in time), step the pixel ratio down one notch; step back up
+   * after a long stretch of headroom. Smooth motion matters more than the last bit of
+   * sharpness, and a stutter reads as flicker.
+   */
+  private govern(now: number, interval: number) {
+    if (interval > 100 || now < this.settleUntil) return; // tab switch, GC pause, resize
+    this.intervals[this.intervalIdx] = interval;
+    this.intervalIdx = (this.intervalIdx + 1) % this.intervals.length;
+    this.intervalCount = Math.min(this.intervals.length, this.intervalCount + 1);
+    if (this.intervalCount < this.intervals.length) return;
+    if (this.intervalIdx % 30 === 0) {
+      // The display's frame interval: the low end of recent intervals (10th percentile).
+      // Snapped to a standard rate, so a GPU that never reaches the refresh rate (steady
+      // 50 fps on a 60 Hz screen) still reads as slow.
+      const sorted = Array.from(this.intervals).sort((a, b) => a - b);
+      const low = sorted[Math.floor(sorted.length * 0.1)] * 1.04;
+      this.vsync = REFRESH_MS.find((ms) => ms <= low) ?? low;
+    }
+    // Averaged, so a GPU-bound loop alternating fast and missed frames reads as slow.
+    this.emaInterval = this.emaInterval ? this.emaInterval * 0.92 + interval * 0.08 : interval;
+    this.emaSamples++;
+    const sec = interval / 1000;
+    const load = this.emaInterval / this.vsync;
+    this.slowFor = load > 1.22 ? this.slowFor + sec : Math.max(0, this.slowFor - sec * 2);
+    this.fastFor = load < 1.08 ? this.fastFor + sec : 0;
+
+    // Did the last step down help? If frames are no faster, the bottleneck is the CPU,
+    // not pixels: undo it and stop trading sharpness for nothing.
+    if (this.judgeDropAt && now > this.judgeDropAt && this.emaSamples > 45) {
+      this.judgeDropAt = 0;
+      if (this.emaInterval > this.preDropInterval * 0.93) {
+        this.dropLocked = true;
+        this.raiseLocked = true;
+        this.setDprLevel(this.dprLevel - 1, now);
+        return;
+      }
+    }
+
+    const floor = DPR_LEVELS.length - 1;
+    if (!this.dropLocked && this.slowFor > 1.5 && this.dprLevel < floor && now - this.lastDrop > 3000) {
+      if (now - this.lastRaise < 6000) this.raiseLocked = true; // raising didn't hold: stay down
+      // Skip levels at or above the current pixel ratio (the pixel budget may already cap it).
+      const current = this.renderer.getPixelRatio();
+      let next = this.dprLevel + 1;
+      while (next < floor && DPR_LEVELS[next] >= current) next++;
+      if (DPR_LEVELS[next] >= current) return;
+      this.preDropInterval = this.emaInterval;
+      this.setDprLevel(next, now);
+      this.lastDrop = now;
+      this.judgeDropAt = now + 2500;
+    } else if (!this.raiseLocked && this.dprLevel > 0 && this.fastFor > 10 && now - this.lastDrop > 15000) {
+      this.setDprLevel(this.dprLevel - 1, now);
+      this.lastRaise = now;
+    }
+  }
+
+  private setDprLevel(level: number, now: number) {
+    this.dprLevel = level;
+    this.slowFor = 0;
+    this.fastFor = 0;
+    this.intervalCount = 0;
+    this.emaInterval = 0;
+    this.emaSamples = 0;
+    this.settleUntil = now + 1000;
+    this.W = -1; // force resize() to re-apply the size and pixel ratio
+    this.resize();
+  }
+
   private renderFrame() {
-    this.renderer.setRenderTarget(this.bgTarget);
-    this.renderer.render(this.bgScene, this.camera);
-    this.renderer.setRenderTarget(null);
-    this.composer.render();
+    const r = this.renderer;
+    r.setRenderTarget(this.bgTarget);
+    r.render(this.bgScene, this.camera);
+    r.setRenderTarget(this.glow.sceneTarget);
+    r.render(this.scene, this.camera);
+    this.glow.render(r);
   }
 
   private ensureSlots(n: number, L: number) {
     const kind = this.settings.formation;
     const R = Math.min(L * 0.42 * Math.sqrt(n) + L, Math.min(this.W, this.H) * 0.44);
-    const key = `${kind}:${n}:${L.toFixed(2)}:${R.toFixed(1)}`;
-    if (key !== this.slotsKey || !this.slots) {
+    // Compare numbers, not a formatted key string: this runs every frame.
+    if (!this.slots || kind !== this.slotsKind || n !== this.slotsN || Math.abs(L - this.slotsL) > 0.005 || Math.abs(R - this.slotsR) > 0.05) {
       this.slots = buildFormation(kind, n, L, R);
-      this.slotsKey = key;
+      this.slotsKind = kind;
+      this.slotsN = n;
+      this.slotsL = L;
+      this.slotsR = R;
     }
     return this.slots;
   }
@@ -1322,16 +1416,38 @@ export class SwordEngine {
     // Shrink the simulated range once trailing swords have left the screen.
     while (this.simCount > n && !this.alive[this.simCount - 1]) this.simCount--;
 
-    // Record trail history (tail positions).
+    // Record trail history (tail positions) into the newest slot of the history texture.
     this.head = (this.head + 1) % MAX_TRAIL;
     const h = this.head;
+    const hist = this.histTex.image.data as Float32Array;
+    const base = h * ROWS * TRAIL_TEX_W * 4;
+    const { trailAge, fresh } = this;
     for (let i = 0; i < this.simCount; i++) {
-      if (!this.alive[i] || this.wait[i] > 0) continue;
+      const o = base + i * 4;
+      if (!this.alive[i] || this.wait[i] > 0) {
+        // Parked or dead: no trail until it comes back.
+        hist[o] = px[i];
+        hist[o + 1] = py[i];
+        hist[o + 2] = 0;
+        trailAge[i] = 0;
+        fresh[i] = 0;
+        continue;
+      }
       const back = this.backOffset(i);
-      const base = i * MAX_TRAIL * 2 + h * 2;
-      this.hist[base] = px[i] - Math.cos(ang[i]) * back;
-      this.hist[base + 1] = py[i] - Math.sin(ang[i]) * back;
+      hist[o] = px[i] - Math.cos(ang[i]) * back;
+      hist[o + 1] = py[i] - Math.sin(ang[i]) * back;
+      if (fresh[i]) {
+        trailAge[i] = 0;
+        fresh[i] = 0;
+      } else if (trailAge[i] < 255) {
+        trailAge[i]++;
+      }
+      hist[o + 2] = trailAge[i];
     }
+    // Upload only this slot: one range per texture row actually in use.
+    const rows = Math.ceil(Math.max(1, this.simCount) / TRAIL_TEX_W);
+    for (let r = 0; r < rows; r++) this.histTex.addUpdateRange(base + r * TRAIL_TEX_W * 4, TRAIL_TEX_W * 4);
+    this.histTex.needsUpdate = true;
   }
 
   private writeBuffers() {
@@ -1344,9 +1460,9 @@ export class SwordEngine {
     this.trailMat.uniforms.uGain.value = (gain * 0.32 * 14) / Math.max(T, 6);
     this.swordMat.uniforms.uLen.value = BASE_LEN * size;
     this.trailMat.uniforms.uLen.value = BASE_LEN * size;
-    this.swordMat.uniforms.uTime.value = this.time;
+    this.swordMat.uniforms.uTime.value = this.motionT;
     const bu = this.bgMat.uniforms;
-    bu.uTime.value = this.time;
+    bu.uTime.value = this.bgT;
     bu.uKind.value = BACKGROUND_INDEX[this.settings.background] ?? 0;
     bu.uLevel.value = this.settings.bgLevel;
 
@@ -1366,29 +1482,10 @@ export class SwordEngine {
       this.trailGeo.instanceCount = 0;
       return;
     }
-    if (this.trailStaticKey !== `${T}`) {
-      this.rebuildTrailStatics(T);
-      this.trailStaticKey = `${T}`;
-    }
-    const segs = T - 1;
-    const seg = this.aSeg.array as Float32Array;
-    const hist = this.hist;
-    const h = this.head;
-    for (let i = 0; i < sim; i++) {
-      const base = i * MAX_TRAIL * 2;
-      let o = i * segs * 4;
-      for (let k = 0; k < segs; k++) {
-        const s0 = (h - k + MAX_TRAIL) % MAX_TRAIL;
-        const s1 = (h - k - 1 + MAX_TRAIL) % MAX_TRAIL;
-        seg[o++] = hist[base + s0 * 2];
-        seg[o++] = hist[base + s0 * 2 + 1];
-        seg[o++] = hist[base + s1 * 2];
-        seg[o++] = hist[base + s1 * 2 + 1];
-      }
-    }
-    this.aSeg.clearUpdateRanges();
-    this.aSeg.addUpdateRange(0, sim * segs * 4);
-    this.aSeg.needsUpdate = true;
-    this.trailGeo.instanceCount = sim * segs;
+    // Trail segments are rebuilt on the GPU from the history texture.
+    const tu = this.trailMat.uniforms;
+    tu.uSegs.value = T - 1;
+    tu.uHead.value = this.head;
+    this.trailGeo.instanceCount = sim * (T - 1);
   }
 }

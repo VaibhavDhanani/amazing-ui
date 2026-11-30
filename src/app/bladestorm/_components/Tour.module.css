@@ -63,15 +63,13 @@
 }
 
 .count {
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: rgba(150, 255, 210, 0.75);
+  font-size: 12px;
+  color: rgba(150, 255, 210, 0.8);
 }
 .title {
   margin: 4px 0 8px;
   font-size: 16px;
-  font-weight: 600;
+  font-weight: 500;
   color: #f4fff9;
 }
 .body {
@@ -92,7 +90,7 @@
 }
 .body b {
   color: #f2fff8;
-  font-weight: 600;
+  font-weight: 500;
 }
 .body kbd {
   display: inline-block;
@@ -147,7 +145,7 @@
   border: 1px solid rgba(150, 255, 210, 0.6);
   background: rgba(150, 255, 210, 0.16);
   color: #f2fff8;
-  font-weight: 600;
+  font-weight: 500;
 }
 .next:hover {
   background: rgba(150, 255, 210, 0.26);
