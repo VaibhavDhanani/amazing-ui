@@ -55,6 +55,8 @@ declare module "page-flip/dist/js/page-flip.module.js" {
     getState(): FlipState;
     getBoundsRect(): PageRect;
     getSettings(): FlipSetting;
+    getPage(index: number): unknown;
+    getFlipController(): { getCalculation(): { getDirection(): number } | null };
     on(event: "flip", cb: (e: FlipEvent<number>) => void): this;
     on(event: "changeState", cb: (e: FlipEvent<FlipState>) => void): this;
     on(event: "changeOrientation", cb: (e: FlipEvent<Orientation>) => void): this;

@@ -91,6 +91,7 @@ function ReaderView({ bookId, startAt }: { bookId: string; startAt?: number }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pop, setPop] = useState<Pop | null>(null);
   const [flipping, setFlipping] = useState(false);
+  const [flipDir, setFlipDir] = useState<"forward" | "back" | null>(null);
   const [chrome, setChrome] = useState(true);
   const [scrub, setScrub] = useState<number | null>(null);
   const tick = useDbTick("bookmarks", "highlights", "words");
@@ -158,7 +159,9 @@ function ReaderView({ bookId, startAt }: { bookId: string; startAt?: number }) {
         saveTimer.current = setTimeout(() => void patch("books", book.id, { page: p }, true), 400);
       },
       onState: (s) => {
-        setFlipping(s === "flipping" || s === "user_fold");
+        const moving = s === "flipping" || s === "user_fold";
+        setFlipping(moving);
+        setFlipDir(moving ? (engineRef.current?.flipDirection() ?? null) : null);
         if (s === "flipping" && prefsRef.current.sound) playPageTurn();
       },
       onLayout: setLayout,
@@ -302,8 +305,8 @@ function ReaderView({ bookId, startAt }: { bookId: string; startAt?: number }) {
   // ---------------------------------------------------------------- keyboard
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement;
-      if (t.closest("input, textarea, select, [contenteditable]")) return;
+      const t = e.target;
+      if (t instanceof Element && t.closest("input, textarea, select, [contenteditable]")) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const eng = engineRef.current;
       switch (e.key) {
@@ -366,20 +369,39 @@ function ReaderView({ bookId, startAt }: { bookId: string; startAt?: number }) {
   if (failed) return <Missing message={failed} />;
 
   // ---------------------------------------------------------------- desk geometry
+  // The shadow and page edges sit under whichever sides of the book are open. During a
+  // flip a side shows only if it is open both before and after: closing the cover lifts
+  // the left side away at once, opening it lands the left side only at the end.
   let desk: React.CSSProperties | null = null;
   let leftStack = 0;
   let rightStack = 0;
   if (layout && count) {
     const pw = layout.pageWidth;
-    const singleRight = portrait || page === 0;
-    const singleLeft = !portrait && page === count - 1 && count % 2 === 0;
-    const x0 = layout.left + (singleRight ? pw : 0);
-    const x1 = layout.left + (singleLeft ? pw : 2 * pw);
+    const sidesOf = (p: number) => ({
+      left: !(portrait || p === 0),
+      right: !(!portrait && p === count - 1 && count % 2 === 0),
+    });
+    const target =
+      flipDir === null
+        ? page
+        : portrait
+          ? Math.min(count - 1, Math.max(0, page + (flipDir === "forward" ? 1 : -1)))
+          : flipDir === "forward"
+            ? Math.min(count - 1, page === 0 ? 1 : page + 2)
+            : page <= 1
+              ? 0
+              : page - 2;
+    const now = sidesOf(page);
+    const next = sidesOf(target);
+    const left = now.left && next.left;
+    const right = now.right && next.right;
+    const x0 = layout.left + (left ? 0 : pw);
+    const x1 = layout.left + (right ? 2 * pw : pw);
     const read = count > 1 ? page / (count - 1) : 0;
     const max = Math.min(16, 3 + count / 40);
-    leftStack = page === 0 ? 0 : 1.5 + max * read;
-    rightStack = singleLeft ? 0 : 1.5 + max * (1 - read);
-    desk = { left: x0, top: layout.top, width: x1 - x0, height: layout.height };
+    leftStack = left ? 1.5 + max * read : 0;
+    rightStack = right ? 1.5 + max * (1 - read) : 0;
+    desk = { left: x0, top: layout.top, width: Math.max(0, x1 - x0), height: layout.height };
   }
   const overlayPages = engine
     ? engine.pages.filter((p) => p.index >= page - 3 && p.index <= page + 4)
@@ -441,7 +463,9 @@ function ReaderView({ bookId, startAt }: { bookId: string; startAt?: number }) {
       </header>
 
       {/* ------------------------------------------------ desk + book */}
-      <main className={styles.stage}>
+      {/* Dynamic classes live here, not on the book host: React rewrites a className it
+          owns, which would wipe the classes StPageFlip and BookEngine add to the host. */}
+      <main className={`${styles.stage} ${prefs.underlineWords ? styles.underline : ""} ${flipping ? styles.flipping : ""}`}>
         {desk && (
           <div className={styles.desk} aria-hidden>
             <div className={styles.bookShadow} style={desk} />
@@ -454,7 +478,7 @@ function ReaderView({ bookId, startAt }: { bookId: string; startAt?: number }) {
         )}
         <div
           ref={hostRef}
-          className={`${styles.book} ${prefs.underlineWords ? styles.underline : ""} ${flipping ? styles.flipping : ""}`}
+          className={styles.book}
           onMouseUp={() => setTimeout(inspectSelection, 0)}
           onClick={onBookClick}
         />

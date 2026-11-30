@@ -3,8 +3,7 @@
   --paper: #f6eedd;
   --img-blend: multiply;
   --img-filter: none;
-  --hl-blend: multiply;
-  --hl-alpha: 0.42;
+  --hl-alpha: 0.36;
   --word-line: #b6611d;
   --desk-a: #4b3524;
   --desk-b: #2a1c12;
@@ -50,8 +49,7 @@
   --paper: #1d1b18;
   --img-blend: normal;
   --img-filter: invert(0.88) hue-rotate(180deg) contrast(0.92) brightness(0.98);
-  --hl-blend: screen;
-  --hl-alpha: 0.32;
+  --hl-alpha: 0.3;
   --word-line: #e3ad62;
   --desk-a: #1c1916;
   --desk-b: #100e0c;
@@ -183,7 +181,7 @@
 .aa {
   font-family: var(--font-literata), Georgia, serif;
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .scrubber {
@@ -246,7 +244,6 @@
   place-items: center;
   color: var(--chrome-muted);
   font-family: var(--font-literata), Georgia, serif;
-  font-style: italic;
 }
 .desk {
   position: absolute;
@@ -259,14 +256,12 @@
   box-shadow:
     0 34px 60px -18px rgba(0, 0, 0, 0.75),
     0 10px 22px rgba(0, 0, 0, 0.35);
-  transition: left 0.3s ease, width 0.3s ease;
 }
 .stackLeft,
 .stackRight {
   position: absolute;
   transform: scaleY(0.988);
   background: repeating-linear-gradient(90deg, var(--edge-a) 0 1px, var(--edge-b) 1px 2px);
-  transition: width 0.4s ease, left 0.4s ease;
 }
 .stackLeft {
   border-radius: 3px 0 0 3px;
@@ -287,7 +282,7 @@
 .book[data-zone="next"] {
   cursor: grab;
 }
-.flipping {
+.flipping .book {
   cursor: grabbing !important;
 }
 .flipping :global(.textLayer) {
@@ -398,7 +393,8 @@
 .book :global(.rb-hl) {
   position: absolute;
   border-radius: 2px;
-  mix-blend-mode: var(--hl-blend);
+  /* No mix-blend-mode: inside StPageFlip's 3D-transformed pages the blend is composited
+     in isolation, so highlights vanished during every page turn. */
   opacity: var(--hl-alpha);
   margin: -0.15% -0.2%;
   padding: 0.15% 0.2%;
@@ -575,11 +571,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 6px;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--card-muted);
 }
 .dim {
@@ -597,7 +591,7 @@
 .wordTitle {
   font-family: var(--font-literata), Georgia, serif;
   font-size: 24px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.1;
 }
 .phonetic {
@@ -648,6 +642,7 @@
   line-height: 1.45;
 }
 .meanings em {
+  font-style: normal;
   color: #a05a1c;
   font-size: 12px;
   font-family: var(--font-literata), Georgia, serif;
@@ -699,7 +694,7 @@
   color: #fbf6ec;
   font: inherit;
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
 }
 .theme_night .primaryBtn {
@@ -716,7 +711,7 @@
   gap: 6px;
   color: #2f7d3a;
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 500;
 }
 .theme_night .savedTag {
   color: #8fe07f;
@@ -784,7 +779,7 @@
   margin-left: auto;
   background: #2d2419;
   color: #fbf6ec;
-  font-weight: 600;
+  font-weight: 500;
 }
 .selActions .doneBtn:hover {
   background: #3d3122;
@@ -806,7 +801,6 @@
   color: var(--card-muted);
   font-family: var(--font-literata), Georgia, serif;
   font-size: 13.5px;
-  font-style: italic;
   line-height: 1.5;
 }
 
@@ -851,7 +845,7 @@
 .themeBtn span {
   font-family: var(--font-literata), Georgia, serif;
   font-size: 17px;
-  font-weight: 600;
+  font-weight: 500;
 }
 .swatch_paper {
   background: #f6eedd;
@@ -1087,7 +1081,7 @@
 .jump button {
   background: var(--accent);
   color: #2a1a07;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
 }
 
@@ -1213,9 +1207,7 @@
 }
 .notePage {
   color: var(--chrome-muted);
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 12px;
 }
 .noteText {
   display: -webkit-box;

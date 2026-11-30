@@ -99,6 +99,7 @@ export class BookEngine {
     this.flip.on("changeOrientation", (e) => this.relayout(e.data));
     this.flip.on("init", () => this.relayout());
     this.flip.loadFromHTML(this.pages.map((p) => p.el));
+    fixHardPagePosition(this.flip.getPage(0));
     // StPageFlip pins the host to 2 × minWidth; the stage already sizes it.
     host.style.minWidth = "0";
     host.style.minHeight = "0";
@@ -165,6 +166,13 @@ export class BookEngine {
     }
   }
 
+  /** Direction of the flip in progress, if any. */
+  flipDirection(): "forward" | "back" | null {
+    const calc = this.flip?.getFlipController().getCalculation();
+    if (!calc) return null;
+    return calc.getDirection() === 0 ? "forward" : "back";
+  }
+
   /** Indexes of the pages currently open on the desk. */
   visible(): number[] {
     const c = this.current;
@@ -181,9 +189,11 @@ export class BookEngine {
   private makePage(i: number, n: number): PageView {
     const el = document.createElement("div");
     el.className = `rb-page ${i === 0 ? "rb-right rb-cover" : i % 2 === 1 ? "rb-left" : "rb-right"}`;
-    if (i === n - 1 && n > 1) el.classList.add("rb-back");
+    // StPageFlip decides which pages are hard boards: the cover, and the last page only
+    // when it sits alone on the left (an even page count). Forcing the last page hard in
+    // odd-length books made it a stiff, glossy board inside a normal spread.
+    if (i === n - 1 && n > 1 && n % 2 === 0) el.classList.add("rb-back");
     el.dataset.index = String(i);
-    if (i === 0 || (i === n - 1 && n > 1)) el.dataset.density = "hard";
 
     const paper = document.createElement("div");
     paper.className = "rb-paper";
@@ -398,4 +408,44 @@ export class BookEngine {
     const z = this.zoneAt(e.clientX, e.clientY);
     if (this.opts.host.dataset.zone !== z) this.opts.host.dataset.zone = z;
   };
+}
+
+/**
+ * StPageFlip draws a hard page (the cover and its inside) on the left side at x = 0 of
+ * its container instead of at the book's left edge. In its demos the book fills the
+ * container, so the two are the same; ReadBook centres the book on a wider desk, so
+ * the inside of the cover swung around the edge of the screen instead of the spine.
+ * Patch the shared prototype once to offset left pages by the book's left edge, exactly
+ * as it already does for right pages and for every soft page.
+ */
+interface HardDrawablePage {
+  element: HTMLElement;
+  orientation: number; // 0 = left, 1 = right
+  state: { hardDrawingAngle: number };
+  render: { getRect(): { left: number; width: number; pageWidth: number } };
+  drawHard(commonStyle?: string): void;
+}
+const PATCHED = Symbol.for("readbook.hardPageFix");
+
+type PatchablePage = HardDrawablePage & { [PATCHED]?: boolean };
+
+function fixHardPagePosition(page: unknown) {
+  if (!page) return;
+  const proto = Object.getPrototypeOf(page) as PatchablePage | null;
+  if (!proto || typeof proto.drawHard !== "function" || proto[PATCHED]) return;
+  proto.drawHard = function (this: HardDrawablePage, commonStyle = "") {
+    const rect = this.render.getRect();
+    const angle = this.state.hardDrawingAngle;
+    const place =
+      this.orientation === 0
+        ? `transform-origin: ${rect.pageWidth}px 0; transform: translate3d(${rect.left}px, 0, 0) rotateY(${angle}deg);`
+        : `transform-origin: 0 0; transform: translate3d(${rect.left + rect.width / 2}px, 0, 0) rotateY(${angle}deg);`;
+    this.element.style.cssText = `${commonStyle}
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+      clip-path: none;
+      -webkit-clip-path: none;
+      ${place}`;
+  };
+  proto[PATCHED] = true;
 }

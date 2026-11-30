@@ -117,7 +117,6 @@ export default function Library() {
 
   return (
     <div className={styles.page}>
-      <div className={styles.lamp} aria-hidden />
       <header className={styles.header}>
         <Link href="/readbook" className={styles.logo}>
           <BookIcon />

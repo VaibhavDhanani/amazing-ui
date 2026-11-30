@@ -1,27 +1,35 @@
 // pdf.js helpers. The library is loaded lazily on the client only.
-import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
+import type { PDFDocumentProxy, PDFPageProxy, PDFWorker } from "pdfjs-dist";
 
 type PdfJs = typeof import("pdfjs-dist");
 let lib: Promise<PdfJs> | null = null;
+let worker: PDFWorker | null = null;
 
 export function pdfjs(): Promise<PdfJs> {
-  if (!lib) {
-    lib = import("pdfjs-dist").then((m) => {
-      if (!m.GlobalWorkerOptions.workerPort) {
-        m.GlobalWorkerOptions.workerPort = new Worker(
-          new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url),
-          { type: "module" },
-        );
-      }
-      return m;
-    });
-  }
+  if (!lib) lib = import("pdfjs-dist");
   return lib;
+}
+
+/**
+ * One long-lived pdf.js worker shared by every document.
+ *
+ * It is passed to getDocument() explicitly instead of via GlobalWorkerOptions.workerPort:
+ * pdf.js caches one PDFWorker per port and lets *any* loading task destroy it, so closing
+ * one document (the upload's cover thumbnail, or React's dev double-mount) killed the
+ * worker under every other open document ("Worker was destroyed"). A worker we pass in
+ * is never owned, and so never destroyed, by a document.
+ */
+function sharedWorker(m: PdfJs): PDFWorker {
+  if (!worker || worker.destroyed) {
+    const port = new Worker(new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url), { type: "module" });
+    worker = m.PDFWorker.create({ port });
+  }
+  return worker;
 }
 
 export async function openPdf(data: ArrayBuffer): Promise<PDFDocumentProxy> {
   const m = await pdfjs();
-  return m.getDocument({ data }).promise;
+  return m.getDocument({ data, worker: sharedWorker(m) }).promise;
 }
 
 /** Render a page to an image blob `targetWidth` device pixels wide. */

@@ -68,7 +68,6 @@ export default function Words() {
 
   return (
     <div className={lib.page}>
-      <div className={lib.lamp} aria-hidden />
       <header className={lib.header}>
         <Link href="/readbook" className={lib.logo}>
           <BookIcon />
