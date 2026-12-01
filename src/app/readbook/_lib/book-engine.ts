@@ -1,6 +1,7 @@
 // The imperative half of the reader: StPageFlip for the page-turn physics, pdf.js
-// for page images and selectable text, lazy rendering around the current page, and
-// input zones so the page middle stays selectable while edges and corners turn pages.
+// for page images and selectable text, and lazy rendering around the current page.
+// The mouse never turns pages (the keyboard and the bottom bar do), so the whole page
+// stays free for selecting text; on touch screens a quick swipe still turns them.
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import type { FlipState, Orientation, PageFlip as PageFlipType } from "page-flip/dist/js/page-flip.module.js";
 import { pdfjs, renderPage } from "./pdf";
@@ -27,8 +28,6 @@ export interface Layout {
   pageWidth: number;
   portrait: boolean;
 }
-
-export type Zone = "prev" | "next" | "text" | "outside";
 
 interface Options {
   host: HTMLElement;
@@ -85,8 +84,10 @@ export class BookEngine {
       drawShadow: true,
       maxShadowOpacity: 0.55,
       flippingTime: this.opts.flippingTime ?? 850,
-      mobileScrollSupport: true,
-      showPageCorners: true,
+      // No dragging corners or clicking edges: pages turn from the keyboard and the
+      // bottom bar only. This also turns off StPageFlip's touch input; see onTouchEnd.
+      useMouseEvents: false,
+      showPageCorners: false,
       startPage: Math.min(Math.max(0, this.opts.startPage), n - 1),
       startZIndex: 2,
     });
@@ -104,10 +105,8 @@ export class BookEngine {
     host.style.minWidth = "0";
     host.style.minHeight = "0";
 
-    host.addEventListener("mousedown", this.onPointerDown, true);
-    host.addEventListener("touchstart", this.onTouchStart, { capture: true, passive: true });
+    host.addEventListener("touchstart", this.onTouchStart, { passive: true });
     host.addEventListener("touchend", this.onTouchEnd, { passive: true });
-    host.addEventListener("mousemove", this.onHover);
     window.addEventListener("resize", this.onResize);
     this.resizeObs = new ResizeObserver(() => this.onResize());
     this.resizeObs.observe(host);
@@ -116,10 +115,8 @@ export class BookEngine {
   destroy() {
     this.dead = true;
     const { host } = this.opts;
-    host.removeEventListener("mousedown", this.onPointerDown, true);
-    host.removeEventListener("touchstart", this.onTouchStart, true);
+    host.removeEventListener("touchstart", this.onTouchStart);
     host.removeEventListener("touchend", this.onTouchEnd);
-    host.removeEventListener("mousemove", this.onHover);
     window.removeEventListener("resize", this.onResize);
     this.resizeObs?.disconnect();
     try {
@@ -351,44 +348,28 @@ export class BookEngine {
     this.schedule();
   }
 
-  // ------------------------------------------------------------- input zones
+  // ------------------------------------------------------------- touch
 
-  /** Which part of the book a viewport point is over. */
-  zoneAt(clientX: number, clientY: number): Zone {
-    if (!this.flip) return "outside";
+  /** Whether a viewport point is over the open book. */
+  private onBook(clientX: number, clientY: number) {
+    if (!this.flip) return false;
     const r = this.opts.host.getBoundingClientRect();
     const b = this.flip.getBoundsRect();
     const x = clientX - r.left - b.left;
     const y = clientY - r.top - b.top;
-    if (y < 0 || y > b.height) return "outside";
+    if (y < 0 || y > b.height) return false;
     const pw = b.pageWidth;
-    const single = this.orientation === "portrait" || this.current === 0;
-    const lo = single ? pw : 0;
+    const lo = this.orientation === "portrait" || this.current === 0 ? pw : 0;
     const hi = this.orientation === "landscape" && this.count % 2 === 0 && this.current === this.count - 1 ? pw : 2 * pw;
-    if (x < lo || x > hi) return "outside";
-    const band = Math.max(26, pw * 0.11);
-    if (x - lo < band) return "prev";
-    if (hi - x < band) return "next";
-    return "text";
+    return x >= lo && x <= hi;
   }
-
-  /** Mouse presses in the page middle never reach StPageFlip, so text can be selected. */
-  private onPointerDown = (e: MouseEvent) => {
-    if (this.zoneAt(e.clientX, e.clientY) === "text" || (e.target as HTMLElement).closest(".rb-over button")) {
-      e.stopPropagation();
-    }
-  };
 
   private onTouchStart = (e: TouchEvent) => {
     const t = e.changedTouches[0];
-    if (!t) return;
-    if (this.zoneAt(t.clientX, t.clientY) === "text") {
-      e.stopPropagation();
-      this.touch = { x: t.clientX, y: t.clientY, t: performance.now() };
-    } else this.touch = null;
+    this.touch = t && this.onBook(t.clientX, t.clientY) ? { x: t.clientX, y: t.clientY, t: performance.now() } : null;
   };
 
-  /** Quick horizontal swipes in the middle still turn pages. */
+  /** Phones have no arrow keys, so a quick horizontal swipe on the page turns it. */
   private onTouchEnd = (e: TouchEvent) => {
     const s = this.touch;
     this.touch = null;
@@ -402,11 +383,6 @@ export class BookEngine {
       if (dx < 0) this.next();
       else this.prev();
     }
-  };
-
-  private onHover = (e: MouseEvent) => {
-    const z = this.zoneAt(e.clientX, e.clientY);
-    if (this.opts.host.dataset.zone !== z) this.opts.host.dataset.zone = z;
   };
 }
 

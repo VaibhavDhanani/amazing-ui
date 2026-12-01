@@ -278,13 +278,6 @@
   inset: 0;
   touch-action: pan-y;
 }
-.book[data-zone="prev"],
-.book[data-zone="next"] {
-  cursor: grab;
-}
-.flipping .book {
-  cursor: grabbing !important;
-}
 .flipping :global(.textLayer) {
   pointer-events: none;
 }
