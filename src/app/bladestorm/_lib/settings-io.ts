@@ -8,7 +8,7 @@ import { FORMATIONS } from "./formations";
 import { BACKGROUNDS } from "./backgrounds";
 import { cleanName } from "./text";
 
-// The first view every visitor sees: 4,000 birds swirling in to spell "Almighty" over the aurora.
+// The first view every visitor sees: 4,000 sparks swirling in to spell "Almighty" over the aurora.
 export const DEFAULTS: SwordSettings = {
   count: 4000,
   trail: 20,
@@ -21,7 +21,7 @@ export const DEFAULTS: SwordSettings = {
   groupSize: 20,
   delay: 70,
   palette: "amethyst",
-  shape: "bird",
+  shape: "spark",
   background: "aurora",
   bgLevel: 1,
   wave: 45,
