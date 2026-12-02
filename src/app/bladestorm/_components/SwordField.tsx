@@ -15,6 +15,7 @@ import { CLASSIC_FORMATIONS, FORMATIONS } from "../_lib/formations";
 import { EMBLEMS } from "../_lib/emblems";
 import { BACKGROUNDS } from "../_lib/backgrounds";
 import { DEFAULTS, fileName, fromHash, fromJSON, toHash, toJSON } from "../_lib/settings-io";
+import { DEFAULT_NAME, MAX_NAME, cleanName } from "../_lib/text";
 import Tour, { type TourStep } from "./Tour";
 import styles from "./SwordField.module.css";
 
@@ -24,6 +25,7 @@ const MODES: { key: Mode; label: string; hint: string }[] = [
   { key: "linear", label: "Linear", hint: "They fly straight at the cursor, group by group · Hold to gather · Release to fire in sequence" },
   { key: "snake", label: "Snake", hint: "They trace your exact path nose-to-tail (try One by one) · Hold to gather · Release to fire" },
   { key: "formation", label: "Formation", hint: "They hold a formation around the cursor · Click to fire in sequence" },
+  { key: "name", label: "Name", hint: "They swirl in and spell a name · Type yours in the panel · Click to scatter it" },
   { key: "rain", label: "Rain", hint: "Move to part the rain and steer the wind · Click for a shockwave" },
   { key: "snow", label: "Snow", hint: "Drifting, swaying snowfall · Move to push it around · Click for a shockwave" },
   { key: "meteor", label: "Meteor", hint: "Meteor showers streak across in bursts · Move to deflect them · Click for a shockwave" },
@@ -38,12 +40,16 @@ const LAUNCHES: { key: Launch; label: string }[] = [
   { key: "single", label: "One by one" },
 ];
 
-type SectionId = "share" | "colors" | "mode" | "snake" | "launch" | "shape" | "formation" | "background" | "tuning";
+type SectionId = "share" | "colors" | "mode" | "name" | "snake" | "launch" | "shape" | "formation" | "background" | "tuning";
+
+// Number keys keep the original ten modes (1–9, 0); Name is picked by writing a name.
+const KEY_MODES = MODES.filter((m) => m.key !== "name");
 
 const DEFAULT_OPEN: Record<SectionId, boolean> = {
   share: false,
   colors: true,
   mode: true,
+  name: true,
   snake: true,
   launch: false,
   shape: false,
@@ -95,10 +101,23 @@ const GUIDE: (TourStep & { section?: SectionId; panel?: boolean })[] = [
         <ul>
           <li><b>Swarm, Linear, Snake</b> follow you. Hold to gather, release to fire.</li>
           <li><b>Formation</b> holds a shape around the cursor.</li>
+          <li><b>Name</b> spells out a name you type.</li>
           <li><b>Rain, Snow, Meteor, Fountain, Tornado</b> are environments; click for a shockwave.</li>
           <li><b>Gravity</b> makes them orbit you; hold to push them away.</li>
         </ul>
         <p>Snake mode adds its own controls: wave height, length, slither speed, spacing and thickness. Shortcut: keys <kbd>1</kbd>–<kbd>9</kbd> and <kbd>0</kbd>.</p>
+      </>
+    ),
+  },
+  {
+    target: "name",
+    section: "name",
+    panel: true,
+    title: "Write a name",
+    body: (
+      <>
+        <p>Type any name and press <b>Write</b>. Every blade swirls in from around the screen and spells it out, in whatever shape and colors you picked.</p>
+        <p>Click to scatter it and it comes back together. <b>Copy link</b> shares it with the name included.</p>
       </>
     ),
   },
@@ -203,6 +222,9 @@ const SHAPE_OPTIONS: { key: ShapeKey; label: string }[] = [
 export default function SwordField() {
   const stageRef = useRef<HTMLDivElement>(null);
   const cursorRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
   const engineRef = useRef<SwordEngine | null>(null);
   const [settings, setSettings] = useState<SwordSettings>(DEFAULTS);
   const [fps, setFps] = useState(0);
@@ -354,13 +376,36 @@ export default function SwordField() {
     engineRef.current?.setSettings(settings);
   }, [settings]);
 
+  // Centre the name in the space the header and panel leave free. On narrow screens the
+  // open panel covers everything, so the name uses the full width under it.
+  useEffect(() => {
+    const update = () => {
+      const panel = panelRef.current;
+      const header = headerRef.current;
+      const W = window.innerWidth;
+      let right = panelOpen && panel ? W - panel.offsetLeft : 0;
+      if (right > W * 0.5) right = 0;
+      const top = header ? header.offsetTop + header.offsetHeight : 0;
+      engineRef.current?.setInsets({ left: 0, right, top, bottom: 0 });
+    };
+    update();
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, [panelOpen, settings.mode]);
+
+  const writeName = () => {
+    const text = cleanName(nameRef.current?.value ?? "").trim();
+    if (settings.mode === "name" && text === settings.text) engineRef.current?.replayName();
+    else setSettings((s) => ({ ...s, text, mode: "name" }));
+  };
+
   // Keyboard shortcuts: 1-5 modes, H toggles the panel.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (tourActive.current) return; // the tour owns the keyboard while open
       if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey) return;
       const idx = e.key === "0" ? 9 : Number(e.key) - 1;
-      if (idx >= 0 && idx < MODES.length) setSettings((s) => ({ ...s, mode: MODES[idx].key }));
+      if (idx >= 0 && idx < KEY_MODES.length) setSettings((s) => ({ ...s, mode: KEY_MODES[idx].key }));
       if (e.key.toLowerCase() === "h") setPanelOpen((o) => !o);
     };
     window.addEventListener("keydown", onKey);
@@ -378,13 +423,13 @@ export default function SwordField() {
       <div ref={stageRef} className={styles.stage} />
       <div ref={cursorRef} className={styles.cursor} aria-hidden />
 
-      <header className={styles.header} data-tour="header">
+      <header ref={headerRef} className={styles.header} data-tour="header">
         <h1 className={styles.title}>Bladestorm</h1>
         <p className={styles.hint}>{error ?? hint}</p>
         <p className={styles.fps}>{fps} fps · H to {panelOpen ? "hide" : "show"} controls</p>
       </header>
 
-      <aside className={panelOpen ? styles.panel : `${styles.panel} ${styles.panelHidden}`} aria-label="Controls">
+      <aside ref={panelRef} className={panelOpen ? styles.panel : `${styles.panel} ${styles.panelHidden}`} aria-label="Controls">
         <button
           className={styles.handle}
           data-tour="handle"
@@ -457,6 +502,36 @@ export default function SwordField() {
 
           <Section id="mode" title="Mode" summary={labelOf(MODES, settings.mode)} open={open.mode} onToggle={toggle}>
             <Chips label="Mode" options={MODES} value={settings.mode} onChange={(v) => set("mode", v)} />
+          </Section>
+
+          <Section id="name" title="Name" summary={settings.text || DEFAULT_NAME} open={open.name} onToggle={toggle}>
+            <form
+              className={styles.nameForm}
+              onSubmit={(e) => {
+                e.preventDefault();
+                writeName();
+              }}
+            >
+              <input
+                ref={nameRef}
+                key={settings.text}
+                className={styles.nameInput}
+                defaultValue={settings.text}
+                maxLength={MAX_NAME}
+                placeholder="Type a name"
+                aria-label="Name to write"
+                autoComplete="off"
+                spellCheck={false}
+              />
+              <button type="submit" className={styles.actionPrimary}>
+                Write
+              </button>
+            </form>
+            <p className={styles.shareNote}>
+              {settings.mode === "name"
+                ? "Press Write again to replay it. Click anywhere to scatter it."
+                : "Switches to Name mode and spells it in your current shape."}
+            </p>
           </Section>
 
           {settings.mode === "snake" && (

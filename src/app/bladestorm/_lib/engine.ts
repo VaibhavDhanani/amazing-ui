@@ -5,12 +5,14 @@ import { PALETTES, type PaletteKey } from "./palettes";
 import { SHAPES, SHAPE_INDEX, type ShapeKey } from "./shapes";
 import { buildFormation, formationBreath, type FormationKind, type FormationSlots } from "./formations";
 import { BACKGROUND_INDEX, bgFrag, bgVert, type BackgroundKind } from "./backgrounds";
+import { DEFAULT_NAME, buildText, type TextSlots } from "./text";
 
 export type Mode =
   | "swarm"
   | "linear"
   | "snake"
   | "formation"
+  | "name"
   | "rain"
   | "snow"
   | "meteor"
@@ -43,6 +45,7 @@ export interface SwordSettings {
   slither: number; // wave travel speed, rad/s
   spacing: number; // px between body segments
   thickness: number; // swords per body segment
+  text: string; // Name mode: what the swords spell (empty = DEFAULT_NAME)
 }
 
 export const MAX_SWORDS = 4000;
@@ -152,6 +155,22 @@ export class SwordEngine {
   private slotsN = -1;
   private slotsL = -1;
   private slotsR = -1;
+
+  // Name mode: each sword's letter slot (offset from the name's centre) and its swirl in.
+  private nameSlots: TextSlots | null = null;
+  private nameKey = "";
+  private nameBuiltAt = -1e9;
+  private nameCx = 0;
+  private nameCy = 0;
+  private nmX = new Float32Array(MAX_SWORDS);
+  private nmY = new Float32Array(MAX_SWORDS);
+  private nmA = new Float32Array(MAX_SWORDS);
+  private swT = new Float32Array(MAX_SWORDS).fill(-1); // seconds into the swirl; <0: settled
+  private swD = new Float32Array(MAX_SWORDS); // swirl duration
+  private swR0 = new Float32Array(MAX_SWORDS); // start, polar around the name's centre
+  private swA0 = new Float32Array(MAX_SWORDS);
+  private swRo = new Float32Array(MAX_SWORDS); // how far out the whirlpool carries it
+  private insets = { left: 0, right: 0, top: 0, bottom: 0 };
 
   private W = 1;
   private H = 1;
@@ -392,6 +411,7 @@ export class SwordEngine {
       // Added swords fly in from the edges; ones still leaving just turn around.
       for (let i = prev.count; i < s.count; i++) {
         if (!this.alive[i]) this.spawn(i, false);
+        if (s.mode === "name") this.beginSwirl(i, true);
       }
       this.simCount = Math.max(this.simCount, s.count);
     }
@@ -399,6 +419,7 @@ export class SwordEngine {
     if (s.shape !== prev.shape) this.applyShape();
     this.glow.strength = s.glow;
     if (s.mode !== prev.mode) this.enterMode(s.mode);
+    else if (s.mode === "name" && s.text !== prev.text) this.writeName();
     else if (s.mode === "snake" && (s.spacing !== prev.spacing || s.thickness !== prev.thickness || s.count !== prev.count)) {
       this.ensureSnakeLength();
     }
@@ -721,6 +742,96 @@ export class SwordEngine {
     if (mode !== "fountain" && mode !== "meteor") {
       for (let i = 0; i < sim; i++) if (this.wait[i] > 0) this.wait[i] = Math.random() * 0.3;
     }
+    if (mode === "name") this.writeName();
+  }
+
+  // ---------------------------------------------------------------- name
+
+  /** Screen space covered by the UI (CSS px). The name is centred in what's left. */
+  setInsets(next: { left: number; right: number; top: number; bottom: number }) {
+    this.insets = { ...next };
+  }
+
+  /** Scatter the name into the whirlpool and spell it again. */
+  replayName() {
+    if (this.settings.mode === "name") this.writeName();
+  }
+
+  /** Lay the name out for the current screen; rebuild the slots when the text, count or space changes. */
+  private ensureName(n: number, force = false) {
+    const { left, right, top, bottom } = this.insets;
+    const areaW = Math.max(120, this.W - left - right);
+    const areaH = Math.max(120, this.H - top - bottom);
+    this.nameCx = -this.W / 2 + left + areaW / 2;
+    this.nameCy = this.H / 2 - top - areaH / 2;
+    const text = this.settings.text.trim() || DEFAULT_NAME;
+    const boxW = Math.round(areaW * (areaW < 700 ? 0.92 : 0.84));
+    const boxH = Math.round(areaH * 0.62);
+    const key = `${text}|${n}|${boxW}|${boxH}`;
+    if (key === this.nameKey && this.nameSlots) return;
+    // Window drags and slider scrubs change the key every frame: re-lay out a few times a second at most.
+    if (!force && this.nameSlots && this.time - this.nameBuiltAt < 0.25) return;
+    this.nameSlots = buildText(text, n, boxW, boxH);
+    this.nameKey = key;
+    this.nameBuiltAt = this.time;
+    this.assignName(n);
+  }
+
+  /**
+   * Hand out letter slots by angle around the name's centre: the k-th sword going
+   * round gets the k-th slot going round. Everyone then turns about the same amount,
+   * so the whirlpool rotates as one instead of swords cutting across each other.
+   */
+  private assignName(n: number) {
+    const T = this.nameSlots;
+    if (!T) return;
+    const byAngle = (angleOf: (k: number) => number) => {
+      const keys = new Float32Array(n);
+      for (let k = 0; k < n; k++) keys[k] = angleOf(k);
+      return Array.from({ length: n }, (_, k) => k).sort((a, b) => keys[a] - keys[b]);
+    };
+    const swords = byAngle((i) => Math.atan2(this.py[i] - this.nameCy, this.px[i] - this.nameCx));
+    const slots = byAngle((k) => Math.atan2(T.y[k], T.x[k]));
+    for (let k = 0; k < n; k++) {
+      const i = swords[k];
+      const j = slots[k];
+      this.nmX[i] = T.x[j];
+      this.nmY[i] = T.y[j];
+      this.nmA[i] = T.ang[j];
+    }
+  }
+
+  /** Spell the current text: everyone swirls in from where they are now. */
+  private writeName() {
+    const n = this.settings.count;
+    this.ensureName(n, true);
+    this.assignName(n);
+    this.pressing = false;
+    this.pending.fill(-1);
+    for (let i = 0; i < n; i++) {
+      if (!this.alive[i] || this.wait[i] > 0) continue;
+      this.free[i] = 0;
+      this.beginSwirl(i, false);
+    }
+  }
+
+  /**
+   * Start sword i on its swirl: out into a whirlpool that fills the screen, round the
+   * name's centre, and in to its letter. Letters on the left land first, so the name
+   * appears to be written. `quick` is the shorter return after a scatter.
+   */
+  private beginSwirl(i: number, quick: boolean) {
+    const dx = this.px[i] - this.nameCx;
+    const dy = this.py[i] - this.nameCy;
+    this.swR0[i] = Math.hypot(dx, dy);
+    this.swA0[i] = Math.atan2(dy, dx);
+    this.swRo[i] = (0.38 + 0.55 * Math.random()) * Math.hypot(this.W, this.H) * 0.5;
+    const T = this.nameSlots;
+    const span = T ? T.maxX - T.minX : 0;
+    const across = span > 1 ? Math.min(1, Math.max(0, (this.nmX[i] - T!.minX) / span)) : Math.random();
+    const base = this.motionScale < 1 ? 1.1 : quick ? 1.5 : 2.1;
+    this.swD[i] = base * (0.8 + 0.3 * Math.random()) + (quick ? 0.5 : 0.9) * across;
+    this.swT[i] = 0;
   }
 
   private gravityG() {
@@ -782,6 +893,7 @@ export class SwordEngine {
       this.vy[i] = mode === "rain" ? -this.fall[i] * sq * speed : -40;
     } else {
       this.spawn(i, false);
+      if (mode === "name") this.beginSwirl(i, true);
       return;
     }
     this.ang[i] = Math.atan2(this.vy[i], this.vx[i]);
@@ -1114,6 +1226,16 @@ export class SwordEngine {
     this.wind += (windTarget - this.wind) * (1 - Math.exp(-dt * 2.5));
 
     const L = BASE_LEN * size;
+    if (mode === "name") {
+      // Opening straight into Name mode: write it on the first frame, once the UI insets are known.
+      if (!this.nameSlots) this.writeName();
+      else this.ensureName(n);
+    }
+    const ncx = this.nameCx;
+    const ncy = this.nameCy;
+    const calm = this.motionScale < 1; // reduced motion: glide straight in, no whirlpool
+    const repelR = 70 * sqSize;
+    const hasPointer = this.clientX !== null;
     const following = mode === "swarm" || mode === "linear" || mode === "snake";
     const formationAll = mode === "formation" || (following && this.pressing);
     const slots = this.ensureSlots(n, L);
@@ -1183,7 +1305,7 @@ export class SwordEngine {
           uy = vy[i];
         }
       }
-      const inFormation = !leaving && !ambient && (formationAll || this.pending[i] >= 0);
+      const inFormation = !leaving && !ambient && mode !== "name" && (formationAll || this.pending[i] >= 0);
 
       if (leaving) {
         // Fly away from the cursor and off-screen.
@@ -1205,6 +1327,7 @@ export class SwordEngine {
         const drag = Math.exp(-dt * 1.3);
         ux *= drag;
         uy *= drag;
+        if (this.free[i] <= 0 && mode === "name") this.beginSwirl(i, true);
       } else if (mode === "rain" || mode === "snow" || mode === "meteor") {
         const sd = this.seed[i];
         let tvx: number;
@@ -1278,6 +1401,63 @@ export class SwordEngine {
         if (sp > 2600) {
           ux *= 2600 / sp;
           uy *= 2600 / sp;
+        }
+      } else if (mode === "name") {
+        const si = i < n ? i : i % n;
+        const ox = this.nmX[si];
+        const oy = this.nmY[si];
+        if (this.swT[i] >= 0) {
+          // Swirling in: a path in polar coordinates around the name's centre. The angle
+          // eases through one extra turn; the radius swells out to the whirlpool and
+          // closes on the letter. Position is set directly, velocity follows from it.
+          this.swT[i] += dt * speed;
+          const u = Math.min(1, this.swT[i] / this.swD[i]);
+          const e = u * u * u * (u * (u * 6 - 15) + 10);
+          const r1 = Math.hypot(ox, oy);
+          const turn = wrapAngle(Math.atan2(oy, ox) - this.swA0[i]) + (calm ? 0 : TAU);
+          const a = this.swA0[i] + turn * e;
+          const base = this.swR0[i] + (r1 - this.swR0[i]) * e;
+          const swell = calm ? 0 : Math.sin(Math.PI * Math.pow(u, 0.6)) ** 2;
+          const r = base + (this.swRo[i] - base) * swell;
+          ux = (ncx + Math.cos(a) * r - x) / dt;
+          uy = (ncy + Math.sin(a) * r - y) / dt;
+          if (u >= 1) this.swT[i] = -1;
+          // Fly nose-first, then turn to lie along the stroke as it lands.
+          const land = Math.max(0, Math.min(1, (u - 0.8) / 0.2));
+          if (land > 0) {
+            const va = Math.atan2(uy, ux);
+            targetAng = va + wrapAngle(this.nmA[si] - va) * land * land * (3 - 2 * land);
+            angRelax = relaxAngForm;
+          }
+        } else {
+          // Settled: spring to the letter, shimmer a little, part around the cursor.
+          let tx = ncx + ox;
+          let ty = ncy + oy;
+          if (!calm) {
+            const sd = this.seed[i];
+            tx += Math.sin(t * 1.7 + sd * 7) * 1.2;
+            ty += Math.cos(t * 1.3 + sd * 5) * 1.2;
+          }
+          if (hasPointer) {
+            const dx = tx - mx;
+            const dy = ty - my;
+            const d2 = dx * dx + dy * dy;
+            if (d2 < repelR * repelR && d2 > 0.01) {
+              const d = Math.sqrt(d2);
+              const f = (1 - d / repelR) ** 2 * 34;
+              tx += (dx / d) * f;
+              ty += (dy / d) * f;
+            }
+          }
+          const k = this.stiff[i] * (0.6 + 0.4 * speed);
+          const damp = 2 * Math.sqrt(k) * 0.85;
+          ux += ((tx - x) * k - ux * damp) * dt;
+          uy += ((ty - y) * k - uy * damp) * dt;
+          const dist = Math.hypot(tx - x, ty - y);
+          const w = Math.max(0, Math.min(1, 1 - (dist - 12) / 90));
+          const velAng = Math.hypot(ux, uy) > 20 ? Math.atan2(uy, ux) : this.nmA[si];
+          targetAng = velAng + wrapAngle(this.nmA[si] - velAng) * w;
+          angRelax = relaxAngForm;
         }
       } else if (inFormation) {
         const si = i < n ? i : i % n;

@@ -6,15 +6,16 @@ import { PALETTES } from "./palettes";
 import { SHAPES } from "./shapes";
 import { FORMATIONS } from "./formations";
 import { BACKGROUNDS } from "./backgrounds";
+import { cleanName } from "./text";
 
-// The first view every visitor sees: a straw hat of 4,000 birds over the aurora.
+// The first view every visitor sees: 4,000 birds swirling in to spell "Almighty" over the aurora.
 export const DEFAULTS: SwordSettings = {
   count: 4000,
   trail: 20,
   size: 1.15,
   glow: 0.5,
   speed: 1,
-  mode: "formation",
+  mode: "name",
   formation: "strawhat",
   launch: "groups",
   groupSize: 20,
@@ -28,15 +29,17 @@ export const DEFAULTS: SwordSettings = {
   slither: 4,
   spacing: 12,
   thickness: 2,
+  text: "",
 };
 
 const MODE_KEYS: readonly Mode[] = [
-  "swarm", "linear", "snake", "formation", "rain", "snow", "meteor", "fountain", "tornado", "gravity",
+  "swarm", "linear", "snake", "formation", "name", "rain", "snow", "meteor", "fountain", "tornado", "gravity",
 ];
 
 type Rule =
   | { kind: "num"; min: number; max: number; int?: boolean }
-  | { kind: "enum"; values: readonly string[] };
+  | { kind: "enum"; values: readonly string[] }
+  | { kind: "text" };
 
 const RULES: Record<keyof SwordSettings, Rule> = {
   count: { kind: "num", min: 50, max: MAX_SWORDS, int: true },
@@ -58,6 +61,7 @@ const RULES: Record<keyof SwordSettings, Rule> = {
   slither: { kind: "num", min: 0, max: 12 },
   spacing: { kind: "num", min: 4, max: 40, int: true },
   thickness: { kind: "num", min: 1, max: 12, int: true },
+  text: { kind: "text" },
 };
 
 const KEYS = Object.keys(RULES) as (keyof SwordSettings)[];
@@ -77,6 +81,9 @@ export function sanitize(input: unknown): Partial<SwordSettings> {
       let c = Math.min(rule.max, Math.max(rule.min, v));
       c = rule.int ? Math.round(c) : Math.round(c * 1000) / 1000;
       out[key] = c;
+    } else if (rule.kind === "text") {
+      // Free text from a link or file: only ever drawn on a canvas, never parsed as markup.
+      if (typeof raw === "string") out[key] = cleanName(raw).trim();
     } else if (typeof raw === "string" && rule.values.includes(raw)) {
       out[key] = raw;
     }
